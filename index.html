@@ -111,6 +111,10 @@ button:disabled{opacity:.5;cursor:default}
 .st-결근{background:var(--s-bad)} .st-결근 select{color:var(--s-bad-ink)}
 .st-예정{border-style:dashed} .st-예정 select{color:var(--muted)}
 .st-확인{border:2px solid var(--warn)} .st-확인 select{color:var(--warn)}
+.st-해제{border:2px solid var(--ink)} .st-해제 select{color:var(--ink);font-weight:700}
+.day.after{border-style:dashed;background:transparent;min-height:48px}
+.day.after .n{opacity:.6}
+.tag.end{color:var(--ink);border-color:var(--ink)}
 .day select option{color:var(--ink);background:var(--panel)}
 /* 복무 달력: 월별(요원 이름 딱지), 연도별(작은 달력 열두 개). 색은 요원 달력과 같음 */
 .seg{display:inline-flex}
@@ -143,6 +147,9 @@ button:disabled{opacity:.5;cursor:default}
 .k-휴일{background:var(--s-off);color:var(--s-off-ink)}
 .k-출근{background:var(--panel);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .k-start{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);font-weight:500}
+.k-해제{background:var(--ink);color:var(--panel)}
+.mcal .cd.after{background:transparent;border-style:dashed}
+.mcal .cd.after .dn,.ym .g span.after{opacity:.45}
 .ycal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .ym{display:flex;flex-direction:column;gap:4px;text-align:left;padding:8px;border-radius:8px;min-width:0}
 .ym.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
@@ -261,7 +268,7 @@ details[open] > summary{margin-bottom:10px}
     <div class="row" id="calMonths"></div>
     <div class="row muted" id="calNote"></div>
     <div id="calBody"></div>
-    <div class="leg" aria-label="색 설명"><span class="k-연가">연가</span><span class="k-병가">병가·공병</span><span class="k-특휴">특휴</span><span class="k-교육">교육</span><span class="k-지각">지각·조퇴·외출</span><span class="k-결근">결근</span><span class="k-확인">확인 필요</span><span class="k-휴일">휴일</span></div>
+    <div class="leg" aria-label="색 설명"><span class="k-연가">연가</span><span class="k-병가">병가·공병</span><span class="k-특휴">특휴</span><span class="k-교육">교육</span><span class="k-지각">지각·조퇴·외출</span><span class="k-결근">결근</span><span class="k-확인">확인 필요</span><span class="k-휴일">휴일</span><span class="k-해제">소집해제</span></div>
     <h3 id="calSumTitle"></h3>
     <div class="scroll"><table class="t" id="calSum"></table></div>
   </section>
@@ -387,13 +394,15 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp
 const KEY = "bokmu.v1";
 const WEB = !window.claude;
 
-/* 날짜 상태. 코드 → 화면 이름 */
-const CODES = [["출근","출근"],["휴일","휴일"],["연가","연가"],["병가","병가"],["공병","공무상병가"],["특휴","특별휴가"],["교육","교육"],["지각","지각"],["조퇴","조퇴"],["외출","외출"],["결근","무단결근"],["예정","근무편성"],["확인","확인 필요"]];
-const SHORT = {출근:"출근",휴일:"휴일",연가:"연가",병가:"병가",공병:"공병",특휴:"특휴",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"결근",예정:"예정",확인:"확인"};
+/* 날짜 상태. 코드 → 화면 이름.
+   소집해제(2026-11-30 사용자 요청 "일자를 누르면 나오는 선택화면에서 소집해제도 만들고, 소집해제를 누르면 그다음 일정은 확인 필요가 아닌 아무런 표시도 안 나오게"):
+   '해제'를 고른 날부터 근무일이 아니고, 다음 날부터는 daysOf가 '끝'(화면에 아무 표시 없음)으로 돌려줌. 저장된 날짜 기록은 그대로 둠 */
+const CODES = [["출근","출근"],["휴일","휴일"],["연가","연가"],["병가","병가"],["공병","공무상병가"],["특휴","특별휴가"],["교육","교육"],["지각","지각"],["조퇴","조퇴"],["외출","외출"],["결근","무단결근"],["예정","근무편성"],["확인","확인 필요"],["해제","소집해제"]];
+const SHORT = {출근:"출근",휴일:"휴일",연가:"연가",병가:"병가",공병:"공병",특휴:"특휴",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"결근",예정:"예정",확인:"확인",해제:"해제"};
 /* 근무상황 표에 줄로 올라가는 상태와 종별 이름 */
 const KIND = {연가:"연가",병가:"병가",공병:"공무상병가",특휴:"특별휴가",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"무단결근"};
 /* 종이 양식 본인 칸에 미리 적는 글자 (출근한 날은 비워 두고 본인이 서명) */
-const SELF = {휴일:"휴일",연가:"연가",병가:"병가",공병:"병가",특휴:"특휴",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"결근"};
+const SELF = {휴일:"휴일",연가:"연가",병가:"병가",공병:"병가",특휴:"특휴",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"결근",해제:"해제"};
 /* 보수명세서 근무상황 칸 (R~X) */
 const COLS = [["out","출근일수"],["annual","연가일수"],["sick","30일 이내 병가일수"],["edu","교육일수"],["awol","복무이탈일수"],["overA","연가초과 결근일수"],["overS","30일초과 병가일수"]];
 
@@ -468,7 +477,28 @@ function rec(ym, pid, make){
   return r;
 }
 function defDays(ym){ const o = {}; for (let d = 1; d <= dim(ym); d++) o[d] = isHoli(ym, d) ? "휴일" : "출근"; return o; }
-function daysOf(ym, pid){ const r = rec(ym, pid); if (r && r.days) return r.days; return defDays(ym); }
+/* 소집해제한 날: 달력에서 '소집해제'를 고른 가장 이른 날(없으면 ""). 따로 저장하지 않고 날짜 기록에서 찾음 */
+function endOf(pid){
+  let best = "";
+  Object.keys(db.months).forEach(ym => {
+    const r = db.months[ym] && db.months[ym][pid]; if (!r || !r.days || !/^\d{4}-\d{2}$/.test(ym)) return;
+    Object.keys(r.days).forEach(d => { if (r.days[d] === "해제") { const iso = ym + "-" + pad(+d); if (!best || iso < best) best = iso; } });
+  });
+  return best;
+}
+/* 그날 이미 소집해제(해제한 날 포함) / 그 달에 하루라도 복무 */
+const servedOut = (p, iso) => { const e = endOf(p.id); return !!e && iso >= e; };
+const activeIn = (p, ym) => { const e = endOf(p.id); return !e || e > ym + "-01"; };
+/* 그 달 보수명세서·복무상황부에 올릴 요원(그 달 전에 소집해제한 요원은 뺌) */
+const monthPeople = ym => db.people.filter(p => activeIn(p, ym));
+function daysOf(ym, pid){
+  const r = rec(ym, pid), base = r && r.days ? r.days : defDays(ym), e = endOf(pid);
+  if (!e || ym < e.slice(0, 7)) return base;
+  /* 소집해제 다음 날부터는 '끝'(아무 표시 없음, 어디에도 세지 않음) */
+  const out = Object.assign({}, base), from = e.slice(0, 7) === ym ? +e.slice(8) + 1 : 1;
+  for (let d = from; d <= dim(ym); d++) out[d] = "끝";
+  return out;
+}
 
 /* ---------- 계산 ---------- */
 function tally(days, ym){
@@ -524,7 +554,7 @@ function rowsOf(ym, pid){
 function portalCheck(ym, pid){
   const r = rec(ym, pid); if (!r || !r.portal) return null;
   const p = r.portal, c = tally(daysOf(ym, pid), ym), diffs = [];
-  const work = dim(ym) - c.휴일;
+  const work = dim(ym) - c.휴일 - (c.해제 || 0) - (c.끝 || 0);
   const att = c.출근 + c.예정 + c.지각 + c.조퇴 + c.외출 + c.교육;
   const pairs = [["출근일수", p.workdays, work], ["정상·야간출근", (p.normal||0) + (p.night||0), att], ["연가", p.annual, c.연가], ["병가", p.sick, c.병가], ["병가(공무)", p.sickDuty, c.공병], ["무단결근", p.absent, c.결근], ["특별휴가", p.special, c.특휴]];
   pairs.forEach(([n, a, b]) => { if (a != null && Number(a) !== b) diffs.push(n + " " + a + "≠" + b); });
@@ -536,15 +566,18 @@ function paintChips(){
   const box = $("chips");
   if (!db.people.length) { box.innerHTML = '<span class="muted">사진을 올리면 합계표의 요원이 자동으로 추가됩니다. 직접 추가해도 됩니다.</span>'; return; }
   box.innerHTML = db.people.map(p => {
-    const r = rec(cur.ym, p.id), dim = !(r && r.days);
-    return '<button type="button" class="chip' + (p.id === cur.pid ? " on" : "") + (dim ? " dim" : "") + '" data-pid="' + p.id + '"' + (dim ? ' title="이번 달 날짜별 기록 없음"' : "") + '>' + esc(p.name || "이름 없음") + '</button>';
+    const r = rec(cur.ym, p.id), gone = !activeIn(p, cur.ym), dim = gone || !(r && r.days);
+    return '<button type="button" class="chip' + (p.id === cur.pid ? " on" : "") + (dim ? " dim" : "") + '" data-pid="' + p.id + '"' +
+      (gone ? ' title="' + esc(fmtIso(endOf(p.id))) + ' 소집해제"' : dim ? ' title="이번 달 날짜별 기록 없음"' : "") + '>' + esc(p.name || "이름 없음") + (gone ? " (해제)" : "") + '</button>';
   }).join("");
 }
 function paintPerson(){
   const box = $("person"), p = person(cur.pid);
   if (!p) { box.innerHTML = ""; return; }
   const ym = cur.ym, r = rec(ym, p.id), days = daysOf(ym, p.id), N = dim(ym);
-  const src = r && r.days ? (r.src === "사진" ? '<span class="tag ok">포털에서 가져옴</span>' : r.src === "스캔" ? '<span class="tag ok">종이 스캔에서 가져옴</span>' : '<span class="tag">직접 고침</span>') : '<span class="tag">달력 기본값</span>';
+  const end = endOf(p.id);
+  const src = (end ? '<span class="tag end">소집해제 ' + esc(fmtIso(end)) + '</span>' : '') +
+    (r && r.days ? (r.src === "사진" ? '<span class="tag ok">포털에서 가져옴</span>' : r.src === "스캔" ? '<span class="tag ok">종이 스캔에서 가져옴</span>' : '<span class="tag">직접 고침</span>') : (end && end < ym + "-01" ? '' : '<span class="tag">달력 기본값</span>'));
   const chk = portalCheck(ym, p.id);
   let chkHtml = "";
   if (chk) {
@@ -557,6 +590,8 @@ function paintPerson(){
   for (let i = 0; i < first; i++) cal += '<div class="day blank"></div>';
   for (let d = 1; d <= N; d++) {
     const c = days[d] || "출근";
+    /* 소집해제 다음 날부터는 아무 표시 없이 날짜만(고르려면 소집해제한 날을 다른 상태로 바꿈) */
+    if (c === "끝") { cal += '<div class="day after" title="소집해제 뒤"><span class="n">' + d + '</span></div>'; continue; }
     cal += '<div class="day st-' + c + '"><span class="n">' + d + '</span><select data-day="' + d + '" aria-label="' + d + '일">' +
       CODES.map(([k, n]) => '<option value="' + k + '"' + (k === c ? " selected" : "") + '>' + (k === c ? SHORT[k] : n) + '</option>').join("") + '</select></div>';
   }
@@ -605,15 +640,17 @@ function paintAll(){
   if (!db.people.length) { $("allTable").innerHTML = '<tbody><tr><td class="muted">요원이 없습니다.</td></tr></tbody>'; return; }
   let h = '<thead><tr><th>순서</th><th>성명</th>' + COLS.map(([, n]) => '<th class="num">' + n.replace("30일 이내 ", "").replace("30일초과 ", "30일초과<br>") + '</th>').join("") + '<th class="num">1일<br>교통비</th><th class="num">교통비</th><th>포털</th></tr></thead><tbody>';
   let fareSum = 0;
-  db.people.forEach((p, i) => {
+  const list = monthPeople(ym), gone = db.people.filter(p => !list.includes(p));
+  list.forEach((p, i) => {
     const cn = counts(ym, p.id).val, chk = portalCheck(ym, p.id), r = rec(ym, p.id);
     const st = !(r && r.days) ? '<span class="tag">기본값</span>' : (chk ? (chk.diffs.length ? '<span class="tag warn">다름</span>' : '<span class="tag ok">같음</span>') : "");
-    h += '<tr><td style="white-space:nowrap"><button type="button" class="sm" data-up="' + p.id + '" aria-label="위로"' + (i===0 ? " disabled" : "") + '>▲</button> <button type="button" class="sm" data-down="' + p.id + '" aria-label="아래로"' + (i===db.people.length-1 ? " disabled" : "") + '>▼</button></td><td>' + esc(p.name) + '</td>' +
+    h += '<tr><td style="white-space:nowrap"><button type="button" class="sm" data-up="' + p.id + '" aria-label="위로"' + (i===0 ? " disabled" : "") + '>▲</button> <button type="button" class="sm" data-down="' + p.id + '" aria-label="아래로"' + (i===list.length-1 ? " disabled" : "") + '>▼</button></td><td>' + esc(p.name) + '</td>' +
       COLS.map(([k]) => '<td class="num">' + cn[k] + '</td>').join("") +
       '<td class="num">' + (fareOf(p) ? won(fareOf(p)) : '<span class="muted">-</span>') + '</td><td class="num">' + (fareOf(p) ? won(fareOf(p) * cn.out) : '<span class="muted">-</span>') + '</td><td>' + st + '</td></tr>';
     fareSum += fareOf(p) * cn.out;
   });
   h += '<tr><td></td><td><strong>합계</strong></td>' + COLS.map(() => '<td></td>').join("") + '<td></td><td class="num"><strong>' + won(fareSum) + '</strong></td><td></td></tr>';
+  if (gone.length) h += '<tr><td></td><td colspan="' + (COLS.length + 4) + '" class="muted">' + m + '월 전에 소집해제해서 빠진 요원: ' + esc(gone.map(p => p.name || "이름 없음").join(", ")) + '</td></tr>';
   $("allTable").innerHTML = h + '</tbody>';
 }
 function paintSet(){
@@ -628,15 +665,16 @@ function paintSet(){
    월별: 한 달 달력에 요원별 연가·병가 등을 이름 딱지로(평소 출근·근무편성은 빼고). 딱지를 누르면 그 요원 달력(고치는 곳)으로.
    연도별: 열두 달 작은 달력. 여러 요원이면 그날 가장 눈에 띄는 상태 색과 사람 수, 달을 누르면 그 달 월별로.
    아래 표는 그 달·그 해 요원별 합계(날짜별 기록이 있는 달만). 보는 달은 맨 위 '복무 연월'과 함께 움직임 */
-const CAL_SHOW = new Set(["연가","병가","공병","특휴","교육","지각","조퇴","외출","결근","확인"]);
-const CAL_RANK = {결근:9, 확인:8, 병가:7, 공병:7, 연가:6, 특휴:5, 교육:4, 지각:3, 조퇴:3, 외출:3, 휴일:2, 출근:2};
+const CAL_SHOW = new Set(["연가","병가","공병","특휴","교육","지각","조퇴","외출","결근","확인","해제"]);
+const CAL_RANK = {해제:10, 결근:9, 확인:8, 병가:7, 공병:7, 연가:6, 특휴:5, 교육:4, 지각:3, 조퇴:3, 외출:3, 휴일:2, 출근:2};
 const CAL_COLS = [["연가","연가"],["병가","병가"],["공병","공무상병가"],["특휴","특별휴가"],["교육","교육"],["late","지각·조퇴·외출"],["결근","무단결근"],["확인","확인 필요"]];
 const CAL_SHORT = {연가:"연가", 병가:"병가", 공병:"공병", 특휴:"특휴", 교육:"교육", late:"지각 등", 결근:"결근", 확인:"확인"};
 const calWork = (ym, d) => !isHoli(ym, d);
 /* 달력에 보일 날: 휴가·지각 등, 그리고 평일에 쉰 날·휴일에 나온 날 */
 function calNote(ym, d, c){ return CAL_SHOW.has(c) || (c === "휴일" && calWork(ym, d)) || (c === "출근" && !calWork(ym, d)); }
-function calLabel(c, ym, d){ return c === "출근" ? "휴일 출근" : c === "확인" ? "확인 필요" : SHORT[c] || c; }
-function calPids(){ const w = db.ui.calWho; return w && person(w) ? [w] : db.people.map(p => p.id); }
+function calLabel(c, ym, d){ return c === "출근" ? "휴일 출근" : c === "확인" ? "확인 필요" : c === "해제" ? "소집해제" : SHORT[c] || c; }
+/* 전체 요원: 그 달(연도별은 그 해)에 하루라도 복무한 요원만. 한 명을 고르면 그 요원 */
+function calPids(mode){ const w = db.ui.calWho; if (w && person(w)) return [w]; const ym = mode === "year" ? ymParts(cur.ym)[0] + "-01" : cur.ym; return db.people.filter(p => activeIn(p, ym)).map(p => p.id); }
 const calHas = (ym, pid) => !!(rec(ym, pid) || {}).days;
 function ymShift(ym, n){ let [y, m] = ymParts(ym); m += n; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return y + "-" + pad(m); }
 const calCount = (c, k) => k === "late" ? (c.지각 || 0) + (c.조퇴 || 0) + (c.외출 || 0) : (c[k] || 0);
@@ -654,8 +692,8 @@ function calMonthHtml(ym, pids){
       const c = days[d];
       if (has && calNote(ym, d, c)) chips += '<button type="button" class="cc k-' + c + '" data-goto="' + esc(p.id) + '" title="' + esc((p.name || "") + " " + calLabel(c, ym, d)) + '">' + esc(nm + calLabel(c, ym, d)) + '</button>';
     });
-    const pre = one && isoOK(one.start) && iso < one.start;
-    h += '<div class="cd' + (off ? " off" : "") + (pre ? " pre" : "") + (iso === today ? " today" : "") + '"><span class="dn' + (red ? " red" : "") + '">' + d + '</span>' + chips + '</div>';
+    const pre = one && isoOK(one.start) && iso < one.start, after = recs.length && recs.every(x => x.days[d] === "끝");
+    h += '<div class="cd' + (after ? " after" : off ? " off" : "") + (pre ? " pre" : "") + (iso === today ? " today" : "") + '"><span class="dn' + (red && !after ? " red" : "") + '">' + d + '</span>' + chips + '</div>';
     if (chips) list += '<div class="ml"><span class="mld' + (red ? " red" : "") + '">' + d + '일 (' + "일월화수목금토"[w] + ')</span><span class="mlc">' + chips + '</span></div>';
   }
   /* 휴대폰처럼 좁은 화면에서는 달력 대신 날짜 목록으로 */
@@ -665,7 +703,7 @@ function calYearHtml(y, pids){
   const today = todayIso(), one = pids.length === 1 ? person(pids[0]) : null;
   let h = '<div class="ycal">';
   for (let m = 1; m <= 12; m++) {
-    const ym = y + "-" + pad(m), N = dim(ym), first = wday(ym, 1), cnt = {};
+    const ym = y + "-" + pad(m), N = dim(ym), first = wday(ym, 1), cnt = {}, goneM = one && !activeIn(one, ym);
     const recs = pids.filter(pid => calHas(ym, pid)).map(pid => ({p: person(pid), days: daysOf(ym, pid)}));
     let g = ["일","월","화","수","목","금","토"].map((w, i) => '<b' + (i === 0 ? ' class="sun"' : '') + '>' + w + '</b>').join("");
     for (let i = 0; i < first; i++) g += '<i></i>';
@@ -677,12 +715,13 @@ function calYearHtml(y, pids){
         who.push((p.name || "이름 없음") + " " + calLabel(c, ym, d)); cnt[c] = (cnt[c] || 0) + 1;
         if (!top || (CAL_RANK[c] || 1) > (CAL_RANK[top] || 1)) top = c;
       });
-      const cls = [top ? "k-" + top : off ? "k-휴일" : "", !top && (w === 0 || (off && w !== 6)) ? "red" : "", iso === today ? "today" : "", one && isoOK(one.start) && iso < one.start ? "pre" : ""].filter(Boolean).join(" ");
+      const after = goneM || (recs.length && recs.every(x => x.days[d] === "끝"));
+      const cls = [top ? "k-" + top : after ? "after" : off ? "k-휴일" : "", !top && !after && (w === 0 || (off && w !== 6)) ? "red" : "", iso === today ? "today" : "", one && isoOK(one.start) && iso < one.start ? "pre" : ""].filter(Boolean).join(" ");
       g += '<span' + (cls ? ' class="' + cls + '"' : '') + (who.length ? ' title="' + esc(who.join(", ")) + '"' : '') + '>' + d + (who.length > 1 ? '<sup>' + who.length + '</sup>' : '') + '</span>';
     }
-    const sum = CAL_COLS.map(([k]) => { const v = calCount(cnt, k); return v ? CAL_SHORT[k] + " " + v : ""; }).filter(Boolean).join(" · ");
+    const sum = CAL_COLS.map(([k]) => { const v = calCount(cnt, k); return v ? CAL_SHORT[k] + " " + v : ""; }).concat(cnt.해제 ? ["소집해제" + (cnt.해제 > 1 ? " " + cnt.해제 : "")] : []).filter(Boolean).join(" · ");
     h += '<button type="button" class="ym' + (recs.length ? "" : " none") + (ym === cur.ym ? " on" : "") + '" data-ym="' + ym + '" aria-label="' + m + '월 보기">' +
-      '<span class="ymh"><strong>' + m + '월</strong>' + (recs.length ? "" : '<span class="tag">기록 없음</span>') + '</span>' +
+      '<span class="ymh"><strong>' + m + '월</strong>' + (recs.length ? "" : '<span class="tag">' + (goneM ? "소집해제 뒤" : "기록 없음") + '</span>') + '</span>' +
       '<span class="g">' + g + '</span><span class="sum">' + esc(sum || (recs.length ? "휴가 없음" : "")) + '</span></button>';
   }
   return h + '</div>';
@@ -705,7 +744,7 @@ function calSumHtml(yms, pids){
   return h + '</tbody>';
 }
 function calPaint(){
-  const mode = db.ui.calMode === "year" ? "year" : "month", [y, m] = ymParts(cur.ym), pids = calPids();
+  const mode = db.ui.calMode === "year" ? "year" : "month", [y, m] = ymParts(cur.ym), pids = calPids(mode);
   document.querySelectorAll("#calPanel [data-cmode]").forEach(b => { b.classList.toggle("on", b.dataset.cmode === mode); b.setAttribute("aria-pressed", String(b.dataset.cmode === mode)); });
   $("calLabel").textContent = mode === "year" ? y + "년" : y + "년 " + m + "월";
   $("calPrev").setAttribute("aria-label", mode === "year" ? "이전 해" : "이전 달");
@@ -808,15 +847,17 @@ $("person").addEventListener("click", async e => {
 $("allTable").addEventListener("click", e => {
   const up = e.target.closest("[data-up]"), dn = e.target.closest("[data-down]");
   const id = up ? up.dataset.up : dn ? dn.dataset.down : null; if (!id) return;
-  const i = db.people.findIndex(p => p.id === id), j = up ? i - 1 : i + 1;
-  if (j < 0 || j >= db.people.length) return;
+  /* 화면에 보이는 요원끼리 순서를 바꿈(소집해제로 빠진 요원은 건너뜀) */
+  const list = monthPeople(cur.ym), k = list.findIndex(p => p.id === id), o = list[up ? k - 1 : k + 1];
+  if (k < 0 || !o) return;
+  const i = db.people.indexOf(list[k]), j = db.people.indexOf(o);
   [db.people[i], db.people[j]] = [db.people[j], db.people[i]]; paint();
 });
 $("copyAll").addEventListener("click", () => {
-  const txt = db.people.map(p => { const v = counts(cur.ym, p.id).val; return COLS.map(([k]) => v[k]).join("\t"); }).join("\n");
+  const txt = monthPeople(cur.ym).map(p => { const v = counts(cur.ym, p.id).val; return COLS.map(([k]) => v[k]).join("\t"); }).join("\n");
   copyText(txt, $("allStatus"), "복사했습니다. 표의 순서가 보수명세서 요원 순서와 같은지 확인한 뒤, 첫 요원의 ‘출근일수’ 칸에 붙여 넣으세요.");
 });
-$("printAll").addEventListener("click", () => saveForms(db.people, $("allStatus")));
+$("printAll").addEventListener("click", () => saveForms(monthPeople(cur.ym), $("allStatus")));
 
 /* 기본값 */
 [["s_org","org"],["s_field","field"],["s_type","type"],["s_place","place"],["s_sign","sign"],["s_att","att"],["s_reason","reason"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintPerson(); if (k === "org") paintObs(); if (k === "org" || k === "field") svPaint(); }));
@@ -953,6 +994,8 @@ function obsDayRec(iso, make){
   db.obs[iso].rows = db.obs[iso].rows || {};
   return db.obs[iso];
 }
+/* 그날 관찰일지에 올릴 요원: 소집해제한 날부터는 뺌 */
+function obsPeople(iso){ return db.people.filter(p => !servedOut(p, iso)); }
 function obsOrgDefault(){ return db.set.org || ((db.people.find(p => p.org) || {}).org) || ""; }
 /* 그날 달력과 요원 기본값으로 만든 한 줄 */
 function obsDefault(p, iso){
@@ -1016,6 +1059,7 @@ function eul(w){ const c = String(w || "").trim().slice(-1).charCodeAt(0); retur
 /* 달력을 고치면 관찰일지에 반영됐다고 알리고, 그날 관찰일지로 가는 단추를 줌 */
 function obsNotice(ym, d, p, code){
   const iso = ym + "-" + pad(d), m = ymParts(ym)[1];
+  if (code === "해제") { $("obsStatus").textContent = m + "월 " + d + "일 " + p.name + " 님 소집해제: 그날부터 관찰일지에서 빠집니다."; $("obsStatus").className = "status"; return; }
   if (!isoWork(iso)) return; /* 주말·공휴일은 관찰일지가 없음 */
   const label = OBS_LEAVE[code] || (OBS_WORK.has(code) ? "출근" : (CODES.find(c => c[0] === code) || [code, code])[1]);
   $("obsStatus").innerHTML = m + "월 " + d + "일 " + esc(p.name) + " 님 ‘" + esc(label) + "’" + eul(label) + " 관찰일지에 반영했습니다." +
@@ -1041,9 +1085,11 @@ function paintObs(){
   let html = '<colgroup>' + W.map(x => '<col style="width:' + x + '%">').join("") + '</colgroup>' +
     '<thead><tr><th rowspan="2">순번</th><th rowspan="2">성명</th><th rowspan="2">배치부서</th><th colspan="2">근무시간</th><th rowspan="2">근무내용</th><th rowspan="2">특이사항 및 관찰내용<br>(태도, 컨디션, 건강, 안전 등)</th><th rowspan="2">작성자(인)<br><span style="font-weight:400;font-size:11px">인쇄에 넣기</span></th></tr>' +
     '<tr><th>출근</th><th>퇴근</th></tr></thead><tbody>';
+  const people = obsPeople(iso);
   if (!db.people.length) html += '<tr><td colspan="8" class="nm muted">요원을 먼저 추가하세요.</td></tr>';
+  else if (!people.length) html += '<tr><td colspan="8" class="nm muted">이 날 근무하는 요원이 없습니다(모두 소집해제).</td></tr>';
   let n = 0;
-  db.people.forEach(p => {
+  people.forEach(p => {
     const r = obsRow(p, iso);
     const tag = r.code !== "출근" && r.code !== "예정" ? '<br><span class="tag' + (r.code === "확인" ? " warn" : "") + '">' + esc((CODES.find(c => c[0] === r.code) || [r.code, r.code])[1]) + '</span>' : "";
     html += '<tr data-pid="' + p.id + '"' + (r.skip ? ' class="off"' : "") + '>' +
@@ -1176,7 +1222,7 @@ $("obsReset").addEventListener("click", () => { delete db.obs[obsIso]; save(); p
 function obsSheet(iso){
   const [, m, d] = iso.split("-").map(Number), h = obsHead(iso);
   const signs = splitList(db.set.obsSign); if (!signs.length) signs.push("담당자", "사무국장", "원장");
-  const rows = db.people.map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip);
+  const rows = obsPeople(iso).map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip);
   /* 양식처럼 5명이면 표 몸통 높이 약 75.7mm(한 줄 15.1mm). 사람이 많으면 줄을 낮춤 */
   const rowH = Math.min(15.15, Math.max(8, 75.7 / Math.max(1, rows.length)));
   const W = [4.05, 8.82, 10.97, 8.82, 8.94, 14.78, 33.37, 10.25];
@@ -1240,7 +1286,7 @@ function hwpxHeights(n, T){
 }
 function hwpxPage(iso, i, T, idBase){
   const [, m, d] = iso.split("-").map(Number), h = obsHead(iso);
-  const rows = db.people.map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip);
+  const rows = obsPeople(iso).map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip);
   const hs = hwpxHeights(rows.length, T);
   const cellP = (j, lines) => (lines.length ? lines : [""]).map(line => fill(T.cells[j].p, {RUN: line ? "<hp:t>" + xesc(line) + "</hp:t>" : ""})).join("");
   const body = rows.map(([p, r], k) => {
@@ -1258,7 +1304,7 @@ function hwpxPreview(isos){
   isos.slice(0, 2).forEach(iso => {
     const [, m, d] = iso.split("-").map(Number), h = obsHead(iso);
     lines.push("<결 재><담당자><사무국장><원장><><><>", "", "사회복무요원 일일 관찰일지", "", "<기관명><" + h.org + "><작성일><" + m + "/" + d + "><작성자><" + h.writer + ">");
-    db.people.map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip).forEach(([p, r], k) => lines.push("<" + (k + 1) + "><" + p.name + "><" + r.dept + "><" + r.tin + "><" + r.tout + "><" + r.work + "><" + String(r.note || "").replace(/^\s*-\s*/, "").replace(/\s*\r?\n\s*-?\s*/g, " ") + "><>"));
+    obsPeople(iso).map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip).forEach(([p, r], k) => lines.push("<" + (k + 1) + "><" + p.name + "><" + r.dept + "><" + r.tin + "><" + r.tout + "><" + r.work + "><" + String(r.note || "").replace(/^\s*-\s*/, "").replace(/\s*\r?\n\s*-?\s*/g, " ") + "><>"));
     lines.push("", OBS_FOOT, "");
   });
   return lines.join("\r\n").slice(0, 2000);
@@ -1355,8 +1401,8 @@ function svIso(){ return isoOK(db.survey.date) ? db.survey.date : workdayFrom(to
 function isoAddYears(iso, n){ const [y, m, d] = iso.split("-").map(Number), t = new Date(y + n, m - 1, d); return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); }
 function ymDiff(a, b){ const [y1, m1, d1] = a.split("-").map(Number), [y2, m2, d2] = b.split("-").map(Number); const n = Math.max(0, (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0)); return [Math.floor(n / 12), n % 12]; }
 function phoneFmt(v){ const t = String(v || "").trim(), n = t.replace(/\D/g, ""); return /^010\d{8}$/.test(n) ? n.slice(0, 3) + "-" + n.slice(3, 7) + "-" + n.slice(7) : t; }
-/* 서식에 올릴 요원: 조사일에 아직 소집되지 않은 요원은 뺌 */
-function svPeople(iso){ return db.people.filter(p => !(isoOK(p.start) && p.start > iso)); }
+/* 서식에 올릴 요원: 조사일에 아직 소집되지 않았거나 이미 소집해제한 요원은 뺌 */
+function svPeople(iso){ return db.people.filter(p => !(isoOK(p.start) && p.start > iso) && !servedOut(p, iso)); }
 /* 날짜별 기록이 있는 달(포털·스캔·직접 고침)만 from~until 사이로 꺼냄. 기록 없는 달은 세지 않음 */
 function recDays(pid, from, until){
   const out = [];
@@ -1451,7 +1497,7 @@ function svPaint(){
   const months = new Set(); let noStart = 0;
   const rows = db.people.map(p => { const i = people.indexOf(p), st = svStats(p, iso); st.months.forEach(m => months.add(m)); if (!st.start) noStart++; return {p, i, st}; });
   const nums = ({st}) => [st.y1u, st.y1r, st.y2u, st.y2r, st.duty, st.sick, st.sick4, st.special].map(x => x === "" ? '<span class="muted">-</span>' : esc(x));
-  const nameHtml = ({p, i}) => esc(p.name || "이름 없음") + (i < 0 ? ' <span class="tag">조사일 뒤 소집</span>' : '');
+  const nameHtml = ({p, i}) => esc(p.name || "이름 없음") + (i < 0 ? ' <span class="tag">' + (servedOut(p, iso) ? "소집해제" : "조사일 뒤 소집") + '</span>' : '');
   /* 소집일자를 넣는 중이면 표를 새로 그리지 않고 숫자만 바꿈(입력 칸에서 커서가 빠지지 않게) */
   const tb = $("svTable").tBodies[0];
   const same = tb && tb.rows.length === rows.length && rows.every((r, k) => { const inp = tb.rows[k].querySelector("input[data-start]"); return inp && inp.dataset.start === r.p.id; });
@@ -1683,6 +1729,7 @@ paintAIMode();
 
 function mapKind(t){
   t = String(t || "").replace(/\s/g, "");
+  if (/해제/.test(t)) return "해제";
   if (/반가|반일|오전|오후|시간/.test(t)) return "확인";
   if (/공무|공상/.test(t)) return "공병";
   if (/병가/.test(t)) return "병가";
@@ -1826,8 +1873,10 @@ function fillDays(pid, r, ym){
   const R = rec(ym, pid, true), days = {};
   for (let d = 1; d <= dim(ym); d++) days[d] = r.ocr && !isHoli(ym, d) ? "확인" : "휴일";
   r.days.forEach(x => { const [y, m, d] = x.date.split("-").map(Number); if (y + "-" + pad(m) === ym && d >= 1 && d <= dim(ym)) days[d] = mapKind(x.kind); });
-  R.days = days; R.src = "사진";
+  R.days = keepEnd(R.days, days); R.src = "사진";
 }
+/* 캡처·스캔으로 달을 다시 넣어도 직접 고른 '소집해제'는 남김(포털 근태현황에는 소집해제 날이 없음) */
+function keepEnd(old, days){ if (old) Object.keys(old).forEach(d => { if (old[d] === "해제" && days[d] !== undefined) days[d] = "해제"; }); return days; }
 /* 포털 합계 저장. 글자 인식에서 강조된(굵은) 줄은 잘못 읽기 쉬워, 그 요원의 합계가 이미 있으면 덮어쓰지 않음 */
 function savePortal(r, ym){
   r.summary.forEach(s => {
@@ -2223,7 +2272,7 @@ function applyScan(r){
   if (!p.phone && h.phone) p.phone = h.phone;
   ["org","field","type","place"].forEach(k => { if (!p[k] && h[k] && h[k] !== db.set[k]) p[k] = h[k]; });
   const R = rec(r.ym, p.id, true);
-  R.days = Object.assign({}, sc.days); R.src = "스캔";
+  R.days = keepEnd(R.days, Object.assign({}, sc.days)); R.src = "스캔";
   /* 근무상황 표의 사유·태도를 같은 종별·같은 시작일 줄에 옮김 */
   rowsOf(r.ym, p.id).forEach(row => {
     const hit = sc.rows.find(x => x.code === row.code && x.s && x.s <= row.e && (x.e || x.s) >= row.s);
