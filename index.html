@@ -752,7 +752,10 @@ function obsRow(p, iso){
 /* 예전(2026-11-27판) 저장 모양 {dept,tin,…}을 상태별 {by:{상태:{…}}}로 옮김. 옮길 때의 달력 상태를 그 값의 상태로 봄 */
 function migrateObs(){
   Object.keys(db.obs || {}).forEach(iso => {
-    const day = db.obs[iso]; if (!day || !day.rows) return;
+    const day = db.obs[iso]; if (!day) return;
+    /* 날마다 따로 저장했던 기관명은 지움(기관명은 모든 날 하나) */
+    if ("org" in day) { delete day.org; if (!day.rows || (!Object.keys(day.rows).length && day.writer == null)) { delete db.obs[iso]; return; } }
+    if (!day.rows) return;
     Object.keys(day.rows).forEach(pid => {
       const o = day.rows[pid], old = {};
       ["dept","tin","tout","work","note"].forEach(k => { if (o[k] != null) { old[k] = o[k]; delete o[k]; } });
@@ -772,9 +775,10 @@ function obsNotice(ym, d, p, code){
     (iso === obsIso ? "" : ' <button type="button" class="sm" id="obsGo" data-iso="' + iso + '">그날 관찰일지 보기</button>');
   $("obsStatus").className = "status";
 }
+/* 기관명은 모든 날 하나(2026-11-30 사용자 확인 "관찰일지 기관명은 모두 새희망둥지로"): 날마다 따로 두지 않음. 작성자는 날마다 바꿀 수 있음 */
 function obsHead(iso){
   const day = obsDayRec(iso) || {};
-  return {org: day.org != null ? day.org : obsOrgDefault(), writer: day.writer != null ? day.writer : (db.set.writer || "")};
+  return {org: obsOrgDefault(), writer: day.writer != null ? day.writer : (db.set.writer || "")};
 }
 function paintObs(){
   if (!$("obsTable")) return;
@@ -822,7 +826,7 @@ function obsSet(pid, k, v){
     if (!Object.keys(o.by).length) delete o.by;
   }
   if (!Object.keys(o).length) delete day.rows[pid];
-  if (!Object.keys(day.rows).length && day.org == null && day.writer == null) delete db.obs[obsIso];
+  if (!Object.keys(day.rows).length && day.writer == null) delete db.obs[obsIso];
   save();
   if ($("obsPrevBox").open) obsPreviewSoon();
 }
@@ -864,15 +868,18 @@ $("obsTable").addEventListener("change", e => {
   const k = t.dataset.o, p = person(tr.dataset.pid), v = t.value.trim();
   if ((k === "dept" || k === "work") && p && !p[k] && v && v !== "-" && !obsLeaveCode(v) && !OBS_LEAVE[obsDefault(p, obsIso).code]) { p[k] = v; save(); if (p.id === cur.pid) paintPerson(); }
 });
-[["obsOrg","org"],["obsWriter","writer"]].forEach(([id, k]) => $(id).addEventListener("input", e => {
-  const day = obsDayRec(obsIso, true), v = e.target.value;
-  if (k === "writer" && !db.set.writer && v.trim()) { db.set.writer = v.trim(); $("s_writer").value = db.set.writer; }
-  if (k === "org" && !obsOrgDefault() && v.trim()) { db.set.org = v.trim(); $("s_org").value = db.set.org; }
-  const def = k === "org" ? obsOrgDefault() : (db.set.writer || "");
-  if (v === def) delete day[k]; else day[k] = v;
-  if (!Object.keys(day.rows).length && day.org == null && day.writer == null) delete db.obs[obsIso];
+/* 관찰일지 기관명 칸을 고치면 모든 날(그리고 복무상황부 복무기관 기본값)이 함께 바뀜 */
+$("obsOrg").addEventListener("input", e => {
+  db.set.org = e.target.value.trim(); $("s_org").value = db.set.org;
   save(); if ($("obsPrevBox").open) obsPreviewSoon();
-}));
+});
+$("obsWriter").addEventListener("input", e => {
+  const day = obsDayRec(obsIso, true), v = e.target.value;
+  if (!db.set.writer && v.trim()) { db.set.writer = v.trim(); $("s_writer").value = db.set.writer; }
+  if (v === (db.set.writer || "")) delete day.writer; else day.writer = v;
+  if (!Object.keys(day.rows).length && day.writer == null) delete db.obs[obsIso];
+  save(); if ($("obsPrevBox").open) obsPreviewSoon();
+});
 /* 작성자를 그날만 바꾸면, 앞으로 모든 날의 기본값으로 할지 묻는 단추 */
 $("obsWriter").addEventListener("change", e => {
   const v = e.target.value.trim(), st = $("obsStatus");
@@ -884,7 +891,7 @@ $("obsPanel").addEventListener("click", e => {
   if (e.target.id !== "obsWriterDef") return;
   const v = $("obsWriter").value.trim(); if (!v) return;
   db.set.writer = v; $("s_writer").value = v;
-  const day = obsDayRec(obsIso); if (day) { delete day.writer; if (!Object.keys(day.rows).length && day.org == null) delete db.obs[obsIso]; }
+  const day = obsDayRec(obsIso); if (day) { delete day.writer; if (!Object.keys(day.rows).length) delete db.obs[obsIso]; }
   save(); paintObs();
   $("obsStatus").textContent = "작성자 기본값을 ‘" + v + "’" + ro(v) + " 바꿨습니다. 이미 따로 고친 날은 그대로입니다."; $("obsStatus").className = "status";
 });
