@@ -308,6 +308,8 @@ const uid = () => "p" + Date.now().toString(36) + Math.random().toString(36).sli
 const DEFAULT_WRITER = "장민석";
 /* 관찰일지 기본값(2026-11-27 사용자 요청): 기관명 "새희망둥지", 병가 사유 "병원진료", 공가 특이사항 "교통사고로 인해 병원 진료받으며 회복중" */
 const DEFAULT_ORG = "새희망둥지", DEFAULT_SICK = "병원진료", DEFAULT_DUTY = "교통사고로 인해 병원 진료받으며 회복중";
+/* 한글을 치는 도중에 남은 조각: 자음·모음 낱자(ㄱ~ㅣ)만 있거나 한 글자뿐인 값 */
+function isJamoJunk(v){ const t = String(v || "").trim(); return !!t && (/^[\u1100-\u11FF\u3131-\u318E]+$/.test(t) || t.length === 1); }
 function blank(){
   return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, ui:{}};
 }
@@ -320,6 +322,10 @@ function norm(d){
   if (!writerSet) { if (!d.set.writer) d.set.writer = DEFAULT_WRITER; d.set.writerSet = true; }
   /* 기관명(복무기관) 기본값이 생기기 전 기록: 비어 있으면 한 번만 "새희망둥지"로 채움(나중에 지우면 그대로) */
   if (!orgSet) { if (!d.set.org) d.set.org = DEFAULT_ORG; d.set.orgSet = true; }
+  /* 글자를 치는 도중의 첫 낱자("ㅅ")가 기본값으로 저장됐던 버그(2026-11-30 사용자 발견: 기관명이 "ㅅ"으로 나옴) 바로잡기:
+     기관명·작성자가 자음·모음 낱자뿐이거나 한 글자뿐이면 기본값으로 */
+  if (isJamoJunk(d.set.org)) d.set.org = DEFAULT_ORG;
+  if (isJamoJunk(d.set.writer)) d.set.writer = DEFAULT_WRITER;
   d.people = Array.isArray(d.people) ? d.people.filter(p => p && p.id) : [];
   d.months = d.months && typeof d.months === "object" ? d.months : {};
   d.ui = d.ui && typeof d.ui === "object" ? d.ui : {};
@@ -758,7 +764,9 @@ function migrateObs(){
   Object.keys(db.obs || {}).forEach(iso => {
     const day = db.obs[iso]; if (!day) return;
     /* 날마다 따로 저장했던 기관명은 지움(기관명은 모든 날 하나) */
-    if ("org" in day) { delete day.org; if (!day.rows || (!Object.keys(day.rows).length && day.writer == null)) { delete db.obs[iso]; return; } }
+    if ("org" in day) delete day.org;
+    if (day.writer != null && isJamoJunk(day.writer)) delete day.writer; /* 치는 도중의 낱자로 저장된 작성자 */
+    if (!day.rows || (!Object.keys(day.rows).length && day.writer == null)) { delete db.obs[iso]; return; }
     if (!day.rows) return;
     Object.keys(day.rows).forEach(pid => {
       const o = day.rows[pid], old = {};
@@ -880,7 +888,6 @@ $("obsOrg").addEventListener("input", e => {
 });
 $("obsWriter").addEventListener("input", e => {
   const day = obsDayRec(obsIso, true), v = e.target.value;
-  if (!db.set.writer && v.trim()) { db.set.writer = v.trim(); $("s_writer").value = db.set.writer; }
   if (v === (db.set.writer || "")) delete day.writer; else day.writer = v;
   if (!Object.keys(day.rows).length && day.writer == null) delete db.obs[obsIso];
   save(); if ($("obsPrevBox").open) obsPreviewSoon();
@@ -889,6 +896,12 @@ $("obsWriter").addEventListener("input", e => {
 $("obsWriter").addEventListener("change", e => {
   const v = e.target.value.trim(), st = $("obsStatus");
   if (!v || v === (db.set.writer || "")) return;
+  /* 기본값이 비어 있으면 다 친 이름을 기본값으로(치는 도중의 낱자를 배우지 않게 change에서만) */
+  if (!db.set.writer) {
+    db.set.writer = v; $("s_writer").value = v;
+    const day = obsDayRec(obsIso); if (day) { delete day.writer; if (!Object.keys(day.rows).length) delete db.obs[obsIso]; }
+    save(); return;
+  }
   st.innerHTML = "이 날 작성자를 ‘" + esc(v) + "’" + ro(v) + " 바꿨습니다. " + '<button type="button" class="sm" id="obsWriterDef">앞으로 모든 날 ‘' + esc(v) + '’' + ro(v) + ' 하기</button>';
   st.className = "status";
 });
@@ -1733,7 +1746,10 @@ document.addEventListener("paste", e => {
   if (/<table/i.test(html) || /\t/.test(text) || (inBox && text.trim())) { e.preventDefault(); readPasted(html, text); return; }
   if (items.length) { e.preventDefault(); readImages(items.map(it => it.getAsFile())); }
 });
-$("pasteBox").addEventListener("input", e => { const v = e.target.value; if (v.trim()) { e.target.value = ""; readPasted("", v); } });
+$("pasteBox").addEventListener("input", e => {
+  if (e.isComposing || !/^insertFrom/.test(e.inputType || "")) return; /* 손으로 치는 글자는 읽지 않음 */
+  const v = e.target.value; if (v.trim()) { e.target.value = ""; readPasted("", v); }
+});
 
 /* ---------- 포털 엑셀 읽기 (AI 없이) ----------
    근태현황 화면과 같은 머리말을 찾음: 합계표(성명·출근일수·정상출근·연가·병가…)와 날짜별 목록(복무일자·근태구분, 성명 칸이 있으면 요원별로 나눔) */
