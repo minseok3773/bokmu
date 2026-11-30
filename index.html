@@ -112,6 +112,60 @@ button:disabled{opacity:.5;cursor:default}
 .st-예정{border-style:dashed} .st-예정 select{color:var(--muted)}
 .st-확인{border:2px solid var(--warn)} .st-확인 select{color:var(--warn)}
 .day select option{color:var(--ink);background:var(--panel)}
+/* 복무 달력: 월별(요원 이름 딱지), 연도별(작은 달력 열두 개). 색은 요원 달력과 같음 */
+.seg{display:inline-flex}
+.seg button{border-radius:0}
+.seg button + button{margin-left:-1px}
+.seg button:first-child{border-radius:6px 0 0 6px}
+.seg button:last-child{border-radius:0 6px 6px 0}
+.seg button.on,#calMonths button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+#calMonths{gap:4px}
+#calMonths button.none:not(.on){border-style:dashed;color:var(--muted)}
+#calWho{width:auto;max-width:160px;padding:3px 6px;font-size:13px}
+.mcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;min-width:620px}
+.mcal .wd{font-size:12px;text-align:center;color:var(--muted)}
+.mcal .wd.sun{color:var(--warn)}
+.mcal .cd{border:1px solid var(--line);border-radius:6px;min-height:72px;padding:3px;display:flex;flex-direction:column;gap:2px;min-width:0;background:var(--panel)}
+.mcal .cd.off{background:var(--s-off)}
+.mcal .cd.blank{border:0;background:transparent}
+.mcal .cd.pre,.ym .g span.pre{opacity:.4}
+.mcal .cd.today,.ym .g span.today{outline:2px solid var(--accent);outline-offset:-2px}
+.mcal .dn{font-size:12px;color:var(--muted);padding-left:2px}
+.mcal .dn.red,.ym .g span.red{color:var(--warn)}
+.cc{display:block;width:100%;text-align:left;font-size:12px;line-height:1.35;padding:1px 5px;border:0;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.k-연가{background:var(--s-leave);color:var(--s-leave-ink)}
+.k-병가,.k-공병{background:var(--s-sick);color:var(--s-sick-ink)}
+.k-특휴{background:var(--s-special);color:var(--s-special-ink)}
+.k-교육{background:var(--s-edu);color:var(--s-edu-ink)}
+.k-지각,.k-조퇴,.k-외출{background:var(--s-late);color:var(--s-late-ink)}
+.k-결근{background:var(--s-bad);color:var(--s-bad-ink)}
+.k-확인{background:var(--panel);color:var(--warn);box-shadow:inset 0 0 0 1.5px var(--warn)}
+.k-휴일{background:var(--s-off);color:var(--s-off-ink)}
+.k-출근{background:var(--panel);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.k-start{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);font-weight:500}
+.ycal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.ym{display:flex;flex-direction:column;gap:4px;text-align:left;padding:8px;border-radius:8px;min-width:0}
+.ym.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.ym.none .g{opacity:.45}
+.ym .ymh{display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:14px}
+.ym .g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px}
+.ym .g b{font-size:10px;font-weight:500;color:var(--muted);text-align:center}
+.ym .g b.sun{color:var(--warn)}
+.ym .g span{font-size:11px;text-align:center;line-height:20px;border-radius:3px;position:relative}
+.ym .g sup{position:absolute;top:-2px;right:1px;font-size:8px;line-height:1;font-weight:700}
+.ym .sum{font-size:11px;color:var(--muted);min-height:1.4em;line-height:1.4}
+.leg{display:flex;flex-wrap:wrap;gap:6px;font-size:12px}
+.leg span{padding:1px 8px;border-radius:4px;font-weight:600}
+table.t td.warn{color:var(--warn);font-weight:700}
+#calSum button{white-space:nowrap}
+.mlist{display:none;flex-direction:column}
+.mlist .ml{display:flex;gap:8px;align-items:flex-start;border-bottom:1px solid var(--line);padding:6px 0}
+.mlist .mld{flex:0 0 66px;font-size:13px;color:var(--muted);padding-top:1px}
+.mlist .mld.red{color:var(--warn)}
+.mlist .mlc{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.mlist .cc{width:auto;font-size:13px;padding:2px 8px}
+@media (max-width:820px){.ycal{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:600px){.ycal{grid-template-columns:repeat(2,minmax(0,1fr))} .mgrid{display:none} .mlist{display:flex}}
 
 .scroll{overflow-x:auto;min-width:0}
 table.t{border-collapse:collapse;width:100%;font-size:14px}
@@ -192,6 +246,24 @@ details[open] > summary{margin-bottom:10px}
     <div class="band"><h2>요원</h2><div class="row"><button id="addP" type="button" class="sm">+ 요원 추가</button></div></div>
     <div class="chips" id="chips"></div>
     <div id="person"></div>
+  </section>
+
+  <section class="panel" id="calPanel">
+    <div class="band"><h2>복무 달력</h2>
+      <div class="row">
+        <span class="seg" role="group" aria-label="달력 보기"><button type="button" class="sm" data-cmode="month">월별</button><button type="button" class="sm" data-cmode="year">연도별</button></span>
+        <button type="button" class="sm" id="calPrev" aria-label="이전 달">◀</button>
+        <strong id="calLabel"></strong>
+        <button type="button" class="sm" id="calNext" aria-label="다음 달">▶</button>
+        <button type="button" class="sm" id="calNow">이번 달</button>
+        <select id="calWho" aria-label="요원 고르기"></select>
+      </div></div>
+    <div class="row" id="calMonths"></div>
+    <div class="row muted" id="calNote"></div>
+    <div id="calBody"></div>
+    <div class="leg" aria-label="색 설명"><span class="k-연가">연가</span><span class="k-병가">병가·공병</span><span class="k-특휴">특휴</span><span class="k-교육">교육</span><span class="k-지각">지각·조퇴·외출</span><span class="k-결근">결근</span><span class="k-확인">확인 필요</span><span class="k-휴일">휴일</span></div>
+    <h3 id="calSumTitle"></h3>
+    <div class="scroll"><table class="t" id="calSum"></table></div>
   </section>
 
   <section class="panel" id="obsPanel">
@@ -551,12 +623,133 @@ function paintSet(){
   $("s_writer").value = s.writer || ""; $("s_obsSign").value = s.obsSign || "";
   $("s_obsSick").value = s.obsSick || ""; $("s_obsDuty").value = s.obsDuty || "";
 }
+
+/* ---------- 복무 달력 (2026-11-30 사용자 요청 "사회복무요원 년도별, 월별로 구분해서 볼 수 있게 달력을 만들어줘") ----------
+   월별: 한 달 달력에 요원별 연가·병가 등을 이름 딱지로(평소 출근·근무편성은 빼고). 딱지를 누르면 그 요원 달력(고치는 곳)으로.
+   연도별: 열두 달 작은 달력. 여러 요원이면 그날 가장 눈에 띄는 상태 색과 사람 수, 달을 누르면 그 달 월별로.
+   아래 표는 그 달·그 해 요원별 합계(날짜별 기록이 있는 달만). 보는 달은 맨 위 '복무 연월'과 함께 움직임 */
+const CAL_SHOW = new Set(["연가","병가","공병","특휴","교육","지각","조퇴","외출","결근","확인"]);
+const CAL_RANK = {결근:9, 확인:8, 병가:7, 공병:7, 연가:6, 특휴:5, 교육:4, 지각:3, 조퇴:3, 외출:3, 휴일:2, 출근:2};
+const CAL_COLS = [["연가","연가"],["병가","병가"],["공병","공무상병가"],["특휴","특별휴가"],["교육","교육"],["late","지각·조퇴·외출"],["결근","무단결근"],["확인","확인 필요"]];
+const CAL_SHORT = {연가:"연가", 병가:"병가", 공병:"공병", 특휴:"특휴", 교육:"교육", late:"지각 등", 결근:"결근", 확인:"확인"};
+const calWork = (ym, d) => !isHoli(ym, d);
+/* 달력에 보일 날: 휴가·지각 등, 그리고 평일에 쉰 날·휴일에 나온 날 */
+function calNote(ym, d, c){ return CAL_SHOW.has(c) || (c === "휴일" && calWork(ym, d)) || (c === "출근" && !calWork(ym, d)); }
+function calLabel(c, ym, d){ return c === "출근" ? "휴일 출근" : c === "확인" ? "확인 필요" : SHORT[c] || c; }
+function calPids(){ const w = db.ui.calWho; return w && person(w) ? [w] : db.people.map(p => p.id); }
+const calHas = (ym, pid) => !!(rec(ym, pid) || {}).days;
+function ymShift(ym, n){ let [y, m] = ymParts(ym); m += n; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return y + "-" + pad(m); }
+const calCount = (c, k) => k === "late" ? (c.지각 || 0) + (c.조퇴 || 0) + (c.외출 || 0) : (c[k] || 0);
+function calMonthHtml(ym, pids){
+  const N = dim(ym), first = wday(ym, 1), today = todayIso(), one = pids.length === 1 ? person(pids[0]) : null;
+  const recs = pids.map(pid => ({p: person(pid), days: daysOf(ym, pid), has: calHas(ym, pid)}));
+  let h = '<div class="scroll mgrid"><div class="mcal">' + ["일","월","화","수","목","금","토"].map((w, i) => '<div class="wd' + (i === 0 ? " sun" : "") + '">' + w + '</div>').join(""), list = "";
+  for (let i = 0; i < first; i++) h += '<div class="cd blank"></div>';
+  for (let d = 1; d <= N; d++) {
+    const iso = ym + "-" + pad(d), w = wday(ym, d), off = isHoli(ym, d), red = w === 0 || (off && w !== 6);
+    let chips = "";
+    recs.forEach(({p, days, has}) => {
+      const nm = one ? "" : (p.name || "이름 없음") + " ";
+      if (p.start === iso) chips += '<button type="button" class="cc k-start" data-goto="' + esc(p.id) + '">' + esc(nm) + '소집</button>';
+      const c = days[d];
+      if (has && calNote(ym, d, c)) chips += '<button type="button" class="cc k-' + c + '" data-goto="' + esc(p.id) + '" title="' + esc((p.name || "") + " " + calLabel(c, ym, d)) + '">' + esc(nm + calLabel(c, ym, d)) + '</button>';
+    });
+    const pre = one && isoOK(one.start) && iso < one.start;
+    h += '<div class="cd' + (off ? " off" : "") + (pre ? " pre" : "") + (iso === today ? " today" : "") + '"><span class="dn' + (red ? " red" : "") + '">' + d + '</span>' + chips + '</div>';
+    if (chips) list += '<div class="ml"><span class="mld' + (red ? " red" : "") + '">' + d + '일 (' + "일월화수목금토"[w] + ')</span><span class="mlc">' + chips + '</span></div>';
+  }
+  /* 휴대폰처럼 좁은 화면에서는 달력 대신 날짜 목록으로 */
+  return h + '</div></div><div class="mlist">' + (list || '<span class="muted">이 달에 표시할 휴가·지각 등이 없습니다.</span>') + '</div>';
+}
+function calYearHtml(y, pids){
+  const today = todayIso(), one = pids.length === 1 ? person(pids[0]) : null;
+  let h = '<div class="ycal">';
+  for (let m = 1; m <= 12; m++) {
+    const ym = y + "-" + pad(m), N = dim(ym), first = wday(ym, 1), cnt = {};
+    const recs = pids.filter(pid => calHas(ym, pid)).map(pid => ({p: person(pid), days: daysOf(ym, pid)}));
+    let g = ["일","월","화","수","목","금","토"].map((w, i) => '<b' + (i === 0 ? ' class="sun"' : '') + '>' + w + '</b>').join("");
+    for (let i = 0; i < first; i++) g += '<i></i>';
+    for (let d = 1; d <= N; d++) {
+      const iso = ym + "-" + pad(d), w = wday(ym, d), off = isHoli(ym, d), who = [];
+      let top = null;
+      recs.forEach(({p, days}) => {
+        const c = days[d]; if (!calNote(ym, d, c)) return;
+        who.push((p.name || "이름 없음") + " " + calLabel(c, ym, d)); cnt[c] = (cnt[c] || 0) + 1;
+        if (!top || (CAL_RANK[c] || 1) > (CAL_RANK[top] || 1)) top = c;
+      });
+      const cls = [top ? "k-" + top : off ? "k-휴일" : "", !top && (w === 0 || (off && w !== 6)) ? "red" : "", iso === today ? "today" : "", one && isoOK(one.start) && iso < one.start ? "pre" : ""].filter(Boolean).join(" ");
+      g += '<span' + (cls ? ' class="' + cls + '"' : '') + (who.length ? ' title="' + esc(who.join(", ")) + '"' : '') + '>' + d + (who.length > 1 ? '<sup>' + who.length + '</sup>' : '') + '</span>';
+    }
+    const sum = CAL_COLS.map(([k]) => { const v = calCount(cnt, k); return v ? CAL_SHORT[k] + " " + v : ""; }).filter(Boolean).join(" · ");
+    h += '<button type="button" class="ym' + (recs.length ? "" : " none") + (ym === cur.ym ? " on" : "") + '" data-ym="' + ym + '" aria-label="' + m + '월 보기">' +
+      '<span class="ymh"><strong>' + m + '월</strong>' + (recs.length ? "" : '<span class="tag">기록 없음</span>') + '</span>' +
+      '<span class="g">' + g + '</span><span class="sum">' + esc(sum || (recs.length ? "휴가 없음" : "")) + '</span></button>';
+  }
+  return h + '</div>';
+}
+/* 요원별 합계: 고른 달들 가운데 날짜별 기록이 있는 달만 셈 */
+function calSumHtml(yms, pids){
+  const SRC = {사진:"포털에서 가져옴", 스캔:"종이 스캔"};
+  let h = '<thead><tr><th>성명</th>' + CAL_COLS.map(([, n]) => '<th class="num">' + n + '</th>').join("") + '<th>' + (yms.length === 1 ? "기록" : "기록 있는 달") + '</th></tr></thead><tbody>';
+  pids.forEach(pid => {
+    const p = person(pid), c = {}; let recM = 0, last = null;
+    yms.forEach(ym => {
+      const r = rec(ym, pid); if (!r || !r.days) return;
+      recM++; last = r;
+      for (let d = 1; d <= dim(ym); d++) { const k = r.days[d]; if (calNote(ym, d, k)) c[k] = (c[k] || 0) + 1; }
+    });
+    h += '<tr><td><button type="button" class="sm" data-goto="' + esc(pid) + '">' + esc(p.name || "이름 없음") + '</button></td>' +
+      CAL_COLS.map(([k]) => { const v = calCount(c, k); return '<td class="num' + (k === "확인" && v ? " warn" : "") + '">' + (v ? v : '<span class="muted">0</span>') + '</td>'; }).join("") +
+      '<td>' + (yms.length === 1 ? (last ? '<span class="tag' + (SRC[last.src] ? " ok" : "") + '">' + (SRC[last.src] || "직접 고침") + '</span>' : '<span class="tag">기록 없음</span>') : recM + '달') + '</td></tr>';
+  });
+  return h + '</tbody>';
+}
+function calPaint(){
+  const mode = db.ui.calMode === "year" ? "year" : "month", [y, m] = ymParts(cur.ym), pids = calPids();
+  document.querySelectorAll("#calPanel [data-cmode]").forEach(b => { b.classList.toggle("on", b.dataset.cmode === mode); b.setAttribute("aria-pressed", String(b.dataset.cmode === mode)); });
+  $("calLabel").textContent = mode === "year" ? y + "년" : y + "년 " + m + "월";
+  $("calPrev").setAttribute("aria-label", mode === "year" ? "이전 해" : "이전 달");
+  $("calNext").setAttribute("aria-label", mode === "year" ? "다음 해" : "다음 달");
+  $("calNow").textContent = mode === "year" ? "올해" : "이번 달";
+  const who = db.ui.calWho && person(db.ui.calWho) ? db.ui.calWho : "";
+  $("calWho").innerHTML = '<option value="">전체 요원</option>' + db.people.map(p => '<option value="' + esc(p.id) + '"' + (p.id === who ? " selected" : "") + '>' + esc(p.name || "이름 없음") + '</option>').join("");
+  $("calMonths").hidden = mode === "year";
+  if (!db.people.length) { $("calMonths").innerHTML = ""; $("calNote").innerHTML = ""; $("calBody").innerHTML = '<span class="muted">요원이 없습니다.</span>'; $("calSumTitle").textContent = ""; $("calSum").innerHTML = ""; return; }
+  const has = ym => pids.some(pid => calHas(ym, pid));
+  $("calMonths").innerHTML = Array.from({length: 12}, (_, i) => { const ym = y + "-" + pad(i + 1); return '<button type="button" class="sm' + (ym === cur.ym ? " on" : "") + (has(ym) ? "" : " none") + '" data-cm="' + ym + '"' + (has(ym) ? "" : ' title="날짜별 기록 없음"') + '>' + (i + 1) + '월</button>'; }).join("");
+  if (mode === "month") {
+    const missing = pids.filter(pid => !calHas(cur.ym, pid)).map(pid => person(pid).name || "이름 없음");
+    $("calNote").innerHTML = missing.length ? '<span class="tag">날짜별 기록 없음</span><span>' + esc(missing.join(", ")) + '</span>' : "";
+    $("calBody").innerHTML = calMonthHtml(cur.ym, pids);
+    $("calSumTitle").textContent = y + "년 " + m + "월 요원별 합계";
+    $("calSum").innerHTML = calSumHtml([cur.ym], pids);
+  } else {
+    const yms = Array.from({length: 12}, (_, i) => y + "-" + pad(i + 1)), recM = yms.filter(has);
+    $("calNote").innerHTML = recM.length ? '<span>기록 있는 달: ' + esc(svMonthsText(recM)) + '</span>' : '<span class="tag warn">이 해에는 날짜별 기록이 없습니다</span>';
+    $("calBody").innerHTML = calYearHtml(y, pids);
+    $("calSumTitle").textContent = y + "년 요원별 합계 (기록 있는 달만)";
+    $("calSum").innerHTML = calSumHtml(yms, pids);
+  }
+}
+function calGo(ym){ if (/^\d{4}-\d{2}$/.test(ym)) { cur.ym = ym; paint(); } }
+$("calPanel").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.cmode) { db.ui.calMode = t.dataset.cmode; calPaint(); save(); }
+  else if (t.id === "calPrev" || t.id === "calNext") calGo(ymShift(cur.ym, (t.id === "calPrev" ? -1 : 1) * (db.ui.calMode === "year" ? 12 : 1)));
+  else if (t.id === "calNow") calGo(todayIso().slice(0, 7));
+  else if (t.dataset.cm) calGo(t.dataset.cm);
+  else if (t.dataset.ym) { db.ui.calMode = "month"; calGo(t.dataset.ym); }
+  /* 이름 딱지·이름을 누르면 그 요원의 달력(고치는 곳)으로 */
+  else if (t.dataset.goto && person(t.dataset.goto)) { cur.pid = t.dataset.goto; pMsg = null; pPending = null; paint(); $("person").scrollIntoView({behavior: "smooth", block: "start"}); }
+});
+$("calWho").addEventListener("change", e => { db.ui.calWho = e.target.value; calPaint(); save(); });
+
 function paint(){
   if (cur.pid && !person(cur.pid)) cur.pid = "";
   if (!cur.pid && db.people.length) cur.pid = db.people[0].id;
   db.ui.ym = cur.ym; db.ui.pid = cur.pid;
   $("month").value = cur.ym;
-  paintChips(); paintPerson(); paintAll(); paintObs(); svPaint(); save();
+  paintChips(); paintPerson(); calPaint(); paintAll(); paintObs(); svPaint(); save();
 }
 
 /* ---------- 요원 화면 이벤트 ---------- */
@@ -585,7 +778,7 @@ $("person").addEventListener("change", e => {
 $("person").addEventListener("input", e => {
   const t = e.target, p = person(cur.pid); if (!p) return;
   const map = {p_name:"name", p_phone:"phone", p_org:"org", p_field:"field", p_type:"type", p_place:"place"};
-  if (map[t.id]) { p[map[t.id]] = t.value; save(); if (t.id === "p_name") { paintChips(); paintAll(); paintObs(); } return; }
+  if (map[t.id]) { p[map[t.id]] = t.value; save(); if (t.id === "p_name") { paintChips(); paintAll(); paintObs(); calPaint(); } return; }
   const omap = {p_dept:"dept", p_work:"work", p_tin:"tin", p_tout:"tout"};
   if (omap[t.id]) { p[omap[t.id]] = t.value.trim(); save(); paintObs(); return; }
   if (t.id === "p_fare") { p.fare = t.value === "" ? "" : Math.max(0, Math.round(Number(t.value) || 0)); save(); $("fareLine").innerHTML = fareLine(p, cur.ym); paintAll(); return; }
