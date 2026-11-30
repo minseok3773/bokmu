@@ -687,7 +687,11 @@ const OBS_WORK = new Set(["출근","예정","확인","지각","조퇴","외출"]
 function obsGrp(code){ return OBS_WORK.has(code) ? "work" : code; }
 const OBS_FOOT = "※ 특이사항 및 관찰 내용에는 근무태도, 대인관계, 안전사고 유무 등을 구체적으로 기입함.";
 const todayIso = () => { const t = new Date(); return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); };
-let obsIso = todayIso();
+/* 관찰일지는 평일만(2026-11-30 사용자 요청 "주말이나 공휴일은 빼고 평일만"): 주말·공휴일(HOLI)이면 가까운 평일로 옮김 */
+const isoWork = iso => !isHoli(iso.slice(0, 7), +iso.slice(8));
+function isoShift(iso, step){ const [y, m, d] = iso.split("-").map(Number), t = new Date(y, m - 1, d + step); return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); }
+function workdayFrom(iso, step){ let x = iso, n = 0; while (!isoWork(x) && n++ < 30) x = isoShift(x, step); return x; }
+let obsIso = workdayFrom(todayIso(), -1);
 const splitList = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
 /* 조사 '로/으로': 받침이 있으면(ㄹ 받침 제외) '으로' */
 function ro(w){
@@ -770,6 +774,7 @@ function eul(w){ const c = String(w || "").trim().slice(-1).charCodeAt(0); retur
 /* 달력을 고치면 관찰일지에 반영됐다고 알리고, 그날 관찰일지로 가는 단추를 줌 */
 function obsNotice(ym, d, p, code){
   const iso = ym + "-" + pad(d), m = ymParts(ym)[1];
+  if (!isoWork(iso)) return; /* 주말·공휴일은 관찰일지가 없음 */
   const label = OBS_LEAVE[code] || (OBS_WORK.has(code) ? "출근" : (CODES.find(c => c[0] === code) || [code, code])[1]);
   $("obsStatus").innerHTML = m + "월 " + d + "일 " + esc(p.name) + " 님 ‘" + esc(label) + "’" + eul(label) + " 관찰일지에 반영했습니다." +
     (iso === obsIso ? "" : ' <button type="button" class="sm" id="obsGo" data-iso="' + iso + '">그날 관찰일지 보기</button>');
@@ -785,7 +790,7 @@ function paintObs(){
   const iso = obsIso, [y, m, d] = iso.split("-").map(Number), ym = iso.slice(0, 7);
   $("obsDate").value = iso;
   const w = ["일","월","화","수","목","금","토"][new Date(y, m - 1, d).getDay()];
-  $("obsDayTag").innerHTML = '<strong>' + y + '년 ' + m + '월 ' + d + '일 (' + w + ')</strong> ' + (isHoli(ym, d) ? '<span class="tag warn">주말·공휴일</span>' : "") + (obsDayRec(iso) ? ' <span class="tag">고친 칸 있음</span>' : "");
+  $("obsDayTag").innerHTML = '<strong>' + y + '년 ' + m + '월 ' + d + '일 (' + w + ')</strong> ' + (obsDayRec(iso) ? ' <span class="tag">고친 칸 있음</span>' : "");
   const h = obsHead(iso);
   if (document.activeElement !== $("obsOrg")) $("obsOrg").value = h.org;
   if (document.activeElement !== $("obsWriter")) $("obsWriter").value = h.writer;
@@ -895,14 +900,15 @@ $("obsPanel").addEventListener("click", e => {
   save(); paintObs();
   $("obsStatus").textContent = "작성자 기본값을 ‘" + v + "’" + ro(v) + " 바꿨습니다. 이미 따로 고친 날은 그대로입니다."; $("obsStatus").className = "status";
 });
-function obsMove(step){
-  const [y, m, d] = obsIso.split("-").map(Number), t = new Date(y, m - 1, d + step);
-  obsIso = t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); paintObs();
-}
+function obsMove(step){ obsIso = workdayFrom(isoShift(obsIso, step), step); paintObs(); }
 $("obsPrev").addEventListener("click", () => obsMove(-1));
 $("obsNext").addEventListener("click", () => obsMove(1));
-$("obsToday").addEventListener("click", () => { obsIso = todayIso(); paintObs(); });
-$("obsDate").addEventListener("change", e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { obsIso = e.target.value; paintObs(); } });
+$("obsToday").addEventListener("click", () => { obsIso = workdayFrom(todayIso(), -1); paintObs(); });
+$("obsDate").addEventListener("change", e => {
+  const v = e.target.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+  obsIso = workdayFrom(v, 1); paintObs();
+  if (obsIso !== v) { const [, m, d] = obsIso.split("-").map(Number), [, m0, d0] = v.split("-").map(Number); $("obsStatus").textContent = m0 + "월 " + d0 + "일은 주말·공휴일이라 관찰일지가 없습니다. 다음 평일인 " + m + "월 " + d + "일로 옮겼습니다."; $("obsStatus").className = "status"; }
+});
 $("obsPanel").addEventListener("click", e => {
   const c = e.target.closest("#obsToCal");
   if (c) {
