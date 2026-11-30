@@ -57,8 +57,8 @@ h3{font-size:14px;font-weight:600;margin:0;color:var(--muted)}
 .band{background:var(--band);margin:-16px -16px 0;padding:10px 16px;border-radius:10px 10px 0 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0;flex:1 1 140px}
-input[type=text],input[type=month],input[type=tel],input[type=number],textarea,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-width:0;width:100%}
-input[type=month]{width:auto}
+input[type=text],input[type=month],input[type=tel],input[type=number],input[type=date],input[type=email],textarea,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-width:0;width:100%}
+input[type=month],.row > input[type=date],table.t input[type=date]{width:auto}
 textarea{min-height:90px;resize:vertical}
 button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 12px;cursor:pointer}
 button:hover{border-color:var(--accent)}
@@ -121,6 +121,7 @@ table.t td.num,table.t th.num{text-align:center}
 table.t input{padding:4px 6px}
 table.t input.n{width:56px;text-align:center}
 table.t td.adj input{border-color:var(--accent)}
+table.t tr.off td{opacity:.5}
 .kind{font-weight:600}
 .counts{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .counts label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted);text-align:center;min-width:0}
@@ -227,6 +228,42 @@ details[open] > summary{margin-bottom:10px}
     <div class="status" id="allStatus"></div>
   </section>
 
+  <details class="panel" id="svBox">
+    <summary>사회복무요원 복무관리 실태조사서 (한글 파일)</summary>
+    <div class="row">
+      <label class="f" style="flex:0 1 170px">조사일<input type="date" id="sv_date"></label>
+      <label class="f">복무기관<input type="text" id="sv_org"></label>
+      <label class="f" style="flex:3 1 280px">주소<input type="text" id="sv_addr"></label>
+    </div>
+    <div class="row">
+      <label class="f">전화<input type="tel" id="sv_tel"></label>
+      <label class="f">팩스<input type="tel" id="sv_fax"></label>
+      <label class="f">복무담당(작성자) 성명<input type="text" id="sv_mgr"></label>
+      <label class="f">작성자 직급<input type="text" id="sv_rank" placeholder="예: 사회복지사"></label>
+    </div>
+    <div class="row">
+      <label class="f" style="flex:2 1 200px">복무담당 이메일<input type="email" id="sv_email"></label>
+      <label class="f">복무담당 휴대폰<input type="tel" id="sv_mobile" placeholder="010-0000-0000"></label>
+      <label class="f" style="flex:0 1 170px">복무담당 시작일<input type="date" id="sv_since"></label>
+    </div>
+    <div class="row">
+      <label class="f">확인자 직급<input type="text" id="sv_chkRank" placeholder="예: 원장"></label>
+      <label class="f">확인자 성명<input type="text" id="sv_chkName"></label>
+      <label class="f" style="flex:0 1 110px">1년차 연가(일)<input type="number" id="sv_y1" min="0" inputmode="numeric"></label>
+      <label class="f" style="flex:0 1 110px">2년차 연가(일)<input type="number" id="sv_y2" min="0" inputmode="numeric"></label>
+    </div>
+    <h3>3. 연가 및 병가 현황 · 5. 특별휴가</h3>
+    <div class="row muted" id="svCover"></div>
+    <div class="scroll"><table class="t" id="svTable"></table></div>
+    <div class="row"><h3>사회복무요원 근무실태 (조사일)</h3><span id="svDayTag"></span></div>
+    <div class="scroll"><table class="t" id="svDay"></table></div>
+    <div class="row">
+      <button type="button" class="pri" id="svHwpx">실태조사서 한글 파일 (hwpx)</button>
+      <span class="muted">기록으로 알 수 있는 칸만 채웁니다. 나머지는 한글에서 적으세요.</span>
+    </div>
+    <div class="status" id="svStatus"></div>
+  </details>
+
   <details class="panel" id="setBox">
     <summary>기본값·백업·바탕화면</summary>
     <div class="row">
@@ -308,10 +345,12 @@ const uid = () => "p" + Date.now().toString(36) + Math.random().toString(36).sli
 const DEFAULT_WRITER = "장민석";
 /* 관찰일지 기본값(2026-11-27 사용자 요청): 기관명 "새희망둥지", 병가 사유 "병원진료", 공가 특이사항 "교통사고로 인해 병원 진료받으며 회복중" */
 const DEFAULT_ORG = "새희망둥지", DEFAULT_SICK = "병원진료", DEFAULT_DUTY = "교통사고로 인해 병원 진료받으며 회복중";
+/* 실태조사서(2026-11-30 추가) 칸 기본값. y1·y2는 1년차·2년차 연가 일수(화면에서 고침) */
+const SV_DEF = {date:"", addr:"", tel:"", fax:"", mgr:"", rank:"", email:"", mobile:"", since:"", chkRank:"", chkName:"", y1:15, y2:13};
 /* 한글을 치는 도중에 남은 조각: 자음·모음 낱자(ㄱ~ㅣ)만 있거나 한 글자뿐인 값 */
 function isJamoJunk(v){ const t = String(v || "").trim(); return !!t && (/^[\u1100-\u11FF\u3131-\u318E]+$/.test(t) || t.length === 1); }
 function blank(){
-  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, ui:{}};
+  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, survey:Object.assign({}, SV_DEF), ui:{}};
 }
 function norm(d){
   const b = blank();
@@ -331,6 +370,8 @@ function norm(d){
   d.ui = d.ui && typeof d.ui === "object" ? d.ui : {};
   /* 관찰일지(2026-11-27 추가): 날짜별 {org, writer, rows:{요원id:{skip, by:{달력상태:{dept,tin,tout,work,note}}}}} — 고친 칸만 저장. 예전 기록에는 없으므로 빈 것으로 채움(예전 모양은 migrateObs가 옮김) */
   d.obs = d.obs && typeof d.obs === "object" ? d.obs : {};
+  /* 실태조사서(2026-11-30 추가): 주소·전화·담당자 등 {SV_DEF}. 예전 기록에는 없으므로 기본값으로 채움. 요원별 소집일자는 요원의 start */
+  d.survey = Object.assign({}, SV_DEF, d.survey && typeof d.survey === "object" ? d.survey : {});
   d.v = 1;
   return d;
 }
@@ -515,7 +556,7 @@ function paint(){
   if (!cur.pid && db.people.length) cur.pid = db.people[0].id;
   db.ui.ym = cur.ym; db.ui.pid = cur.pid;
   $("month").value = cur.ym;
-  paintChips(); paintPerson(); paintAll(); paintObs(); save();
+  paintChips(); paintPerson(); paintAll(); paintObs(); svPaint(); save();
 }
 
 /* ---------- 요원 화면 이벤트 ---------- */
@@ -585,9 +626,9 @@ $("copyAll").addEventListener("click", () => {
 $("printAll").addEventListener("click", () => saveForms(db.people, $("allStatus")));
 
 /* 기본값 */
-[["s_org","org"],["s_field","field"],["s_type","type"],["s_place","place"],["s_sign","sign"],["s_att","att"],["s_reason","reason"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintPerson(); if (k === "org") paintObs(); }));
+[["s_org","org"],["s_field","field"],["s_type","type"],["s_place","place"],["s_sign","sign"],["s_att","att"],["s_reason","reason"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintPerson(); if (k === "org") paintObs(); if (k === "org" || k === "field") svPaint(); }));
 $("s_sp").addEventListener("change", e => { db.set.sp = e.target.checked; paint(); });
-[["s_writer","writer"],["s_obsSign","obsSign"],["s_obsSick","obsSick"],["s_obsDuty","obsDuty"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintObs(); }));
+[["s_writer","writer"],["s_obsSign","obsSign"],["s_obsSick","obsSick"],["s_obsDuty","obsDuty"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintObs(); svPaint(); }));
 $("s_join").addEventListener("change", e => { db.set.join = e.target.checked; paint(); });
 
 async function copyText(txt, statusEl, okMsg){
@@ -884,7 +925,7 @@ $("obsTable").addEventListener("change", e => {
 /* 관찰일지 기관명 칸을 고치면 모든 날(그리고 복무상황부 복무기관 기본값)이 함께 바뀜 */
 $("obsOrg").addEventListener("input", e => {
   db.set.org = e.target.value.trim(); $("s_org").value = db.set.org;
-  save(); if ($("obsPrevBox").open) obsPreviewSoon();
+  save(); if ($("obsPrevBox").open) obsPreviewSoon(); svPaint();
 });
 $("obsWriter").addEventListener("input", e => {
   const day = obsDayRec(obsIso, true), v = e.target.value;
@@ -1106,6 +1147,304 @@ function fitObsPreview(){
 function obsPreviewSoon(){ clearTimeout(obsPrevT); obsPrevT = setTimeout(() => { $("obsFrame").srcdoc = obsDoc([obsIso], "미리보기", true); fitObsPreview(); }, 300); }
 $("obsPrevBox").addEventListener("toggle", () => { if ($("obsPrevBox").open) obsPreviewSoon(); });
 addEventListener("resize", fitObsPreview);
+
+/* ---------- 사회복무요원 복무관리 실태조사서 ----------
+   2026-11-30 사용자 요청 "복무상황부 프로그램에서 사회복무요원 실태조사서 항목을 하나 만들어서 내가 보내준 서식을 넣어줘".
+   병무청 서식(사회복지시설용/근무지용)을 사용자가 보낸 빈 서식 그대로 survey-template.hwpx로 두고, 내려받을 때만 불러와
+   프로그램 기록으로 알 수 있는 칸만 채움(서식이 커서 첫 화면에 넣지 않음). 휴일근무·유연근무·보수 등 나머지 칸은 한글에서 적음.
+   서식 안 병무청 메모: 연가는 당해연도 사용이 원칙(미사용 시 소멸) → 1년차·2년차를 따로 셈.
+   공무외 병가는 총 사용일수와 4일 이상 연속 사용 횟수. 특별휴가 25조1항3호(사회복지시설) 연 10일 */
+const SV_TPL = "survey-template.hwpx";
+const isoOK = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+const fmtIso = iso => iso.replace(/-/g, ".");
+const dotIso = iso => { const [y, m, d] = iso.split("-").map(Number); return y + ". " + m + ". " + d + "."; };
+function svIso(){ return isoOK(db.survey.date) ? db.survey.date : workdayFrom(todayIso(), -1); }
+function isoAddYears(iso, n){ const [y, m, d] = iso.split("-").map(Number), t = new Date(y + n, m - 1, d); return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); }
+function ymDiff(a, b){ const [y1, m1, d1] = a.split("-").map(Number), [y2, m2, d2] = b.split("-").map(Number); const n = Math.max(0, (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0)); return [Math.floor(n / 12), n % 12]; }
+function phoneFmt(v){ const t = String(v || "").trim(), n = t.replace(/\D/g, ""); return /^010\d{8}$/.test(n) ? n.slice(0, 3) + "-" + n.slice(3, 7) + "-" + n.slice(7) : t; }
+/* 서식에 올릴 요원: 조사일에 아직 소집되지 않은 요원은 뺌 */
+function svPeople(iso){ return db.people.filter(p => !(isoOK(p.start) && p.start > iso)); }
+/* 날짜별 기록이 있는 달(포털·스캔·직접 고침)만 from~until 사이로 꺼냄. 기록 없는 달은 세지 않음 */
+function recDays(pid, from, until){
+  const out = [];
+  Object.keys(db.months).sort().forEach(ym => {
+    const r = db.months[ym] && db.months[ym][pid]; if (!r || !r.days || !/^\d{4}-\d{2}$/.test(ym)) return;
+    for (let d = 1; d <= dim(ym); d++) {
+      const iso = ym + "-" + pad(d);
+      if ((from && iso < from) || iso > until) continue;
+      out.push({iso, ym, d, c: r.days[d] || (isHoli(ym, d) ? "휴일" : "출근")});
+    }
+  });
+  return out;
+}
+function onlyOffBetween(a, b){ let x = isoShift(a, 1), n = 0; while (x < b && n++ < 400) { if (isoWork(x)) return false; x = isoShift(x, 1); } return true; }
+/* 이어서 쓴 휴가(사이의 주말·공휴일은 이어진 것으로 봄). n은 휴가 날 수 */
+function leaveRuns(list, code){
+  const runs = []; let cur = null, prev = null;
+  for (const x of list) {
+    if (prev && x.iso !== isoShift(prev, 1) && !onlyOffBetween(prev, x.iso)) cur = null;
+    prev = x.iso;
+    if (x.c === code) { if (cur) { cur.e = x.iso; cur.n++; } else { cur = {s:x.iso, e:x.iso, n:1, ym:x.ym, d:x.d}; runs.push(cur); } }
+    else if (x.c !== "휴일") cur = null;
+  }
+  return runs;
+}
+const svNum = (v, def) => { const n = Number(v); return v === "" || v == null || !isFinite(n) ? def : n; };
+/* 요원 한 명의 연가·병가: 소집일자부터 조사일까지. 연가는 소집일자 기준 1년차·2년차(2년차 전이면 "-"), 잔여 = 그 해 연가 일수 - 사용 */
+function svStats(p, until){
+  const s = db.survey, start = isoOK(p.start) ? p.start : "", list = recDays(p.id, start, until);
+  const cnt = (c, f) => list.filter(x => x.c === c && (!f || f(x))).length;
+  let y1u = "", y1r = "", y2u = "", y2r = "";
+  if (start) {
+    const b = isoAddYears(start, 1);
+    y1u = cnt("연가", x => x.iso < b); y1r = svNum(s.y1, 15) - y1u;
+    if (until >= b) { y2u = cnt("연가", x => x.iso >= b); y2r = svNum(s.y2, 13) - y2u; }
+    else { y2u = "-"; y2r = "-"; }
+  }
+  const dutyRuns = leaveRuns(list, "공병");
+  return {start, y1u, y1r, y2u, y2r, duty: dutyRuns.length ? "o" : "x", dutyRuns,
+    sick: cnt("병가"), sick4: leaveRuns(list, "병가").filter(r => r.n >= 4).length, special: cnt("특휴"),
+    months: [...new Set(list.map(x => x.ym))]};
+}
+const SV_DAY_COLS = [["n","총 복무 인원"],["ok","정상 출근"],["late","지각"],["sum","유고 계"],["annual","연가"],["sick","병가"],["awol","무단 결근"],["stop","복무 중단"],["edu","교육"],["etc","기타"]];
+/* 조사일 하루 근무 상황. 근무편성·조퇴·외출은 정상 출근, 확인 필요도 정상 출근으로 세고 화면에 알림, 특별휴가는 기타 */
+function svDay(iso, people){
+  const ym = iso.slice(0, 7), d = +iso.slice(8), work = isoWork(iso);
+  const c = {n: people.length, ok:0, late:0, sum:0, annual:0, sick:0, awol:0, stop:0, edu:0, etc:0, chk:0};
+  people.forEach(p => {
+    const k = daysOf(ym, p.id)[d] || (work ? "출근" : "휴일");
+    if (k === "출근" || k === "예정" || k === "조퇴" || k === "외출") c.ok++;
+    else if (k === "확인") { c.ok++; c.chk++; }
+    else if (k === "지각") c.late++;
+    else if (k === "연가") c.annual++;
+    else if (k === "병가" || k === "공병") c.sick++;
+    else if (k === "결근") c.awol++;
+    else if (k === "교육") c.edu++;
+    else if (k === "특휴" || (k === "휴일" && work)) c.etc++;
+  });
+  c.sum = c.annual + c.sick + c.awol + c.stop + c.edu + c.etc;
+  return c;
+}
+/* 복무분야 → 서식 2번 표의 칸. 비어 있거나 모르는 분야는 '복지시설 운영지원'(사회복지시설용 서식) */
+const SV_FIELDS = [[3,/지자체|사회복지업무/],[4,/국민건강|보건/],[5,/환자/],[6,/환경/],[7,/재난|안전/],[8,/경비/],[9,/학습/],[10,/장애학생/],[11,/국가유산|문화재/],[12,/행정/],[2,/복지시설|운영지원/]];
+function svFieldCol(p){ const f = String(p.field || db.set.field || "").replace(/\s/g, ""); for (const [c, re] of SV_FIELDS) if (re.test(f)) return c; return 2; }
+/* 공무상 병가 사유: 근무상황에 적은 사유, 없으면 관찰일지 공가 기본 문구 */
+function svDutyReason(p, run){
+  const row = rowsOf(run.ym, p.id).find(x => x.code === "공병" && run.d >= x.s && run.d <= x.e);
+  const r = row && row.reason && row.reason !== KIND.공병 ? row.reason : "";
+  return r || db.set.obsDuty || "";
+}
+/* 서식 메모의 보기처럼: 25.2.10.~2.12.(3일) */
+function svPeriod(run){
+  const [ys, ms, ds] = run.s.split("-").map(Number), [ye, me, de] = run.e.split("-").map(Number);
+  return String(ys).slice(2) + "." + ms + "." + ds + "." + (run.s === run.e ? "" : "~" + (ye !== ys ? String(ye).slice(2) + "." : "") + me + "." + de + ".") + "(" + run.n + "일)";
+}
+function svMonthsText(ms){
+  const next = ym => { let [y, m] = ymParts(ym); if (++m > 12) { m = 1; y++; } return y + "-" + pad(m); };
+  const runs = []; ms.forEach(ym => { const r = runs[runs.length - 1]; if (r && next(r[1]) === ym) r[1] = ym; else runs.push([ym, ym]); });
+  let lastY = 0;
+  return runs.map(([a, b]) => {
+    const [ya, ma] = ymParts(a), [yb, mb] = ymParts(b), t = (ya !== lastY ? ya + "년 " : "") + ma + "월" + (a === b ? "" : "~" + (yb !== ya ? yb + "년 " : "") + mb + "월");
+    lastY = yb; return t;
+  }).join(", ");
+}
+function svPaint(){
+  if (!$("svBox").open) return;
+  const s = db.survey, iso = svIso(), people = svPeople(iso);
+  const setV = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v == null ? "" : v; };
+  setV("sv_date", iso); setV("sv_org", db.set.org || ""); setV("sv_mgr", s.mgr || db.set.writer || "");
+  ["addr","tel","fax","rank","email","mobile","since","chkRank","chkName","y1","y2"].forEach(k => setV("sv_" + k, s[k]));
+  if (!db.people.length) { $("svCover").innerHTML = ""; $("svTable").innerHTML = '<tbody><tr><td class="muted">요원이 없습니다.</td></tr></tbody>'; $("svDay").innerHTML = ""; $("svDayTag").innerHTML = ""; return; }
+  const months = new Set(); let noStart = 0;
+  const rows = db.people.map(p => { const i = people.indexOf(p), st = svStats(p, iso); st.months.forEach(m => months.add(m)); if (!st.start) noStart++; return {p, i, st}; });
+  const nums = ({st}) => [st.y1u, st.y1r, st.y2u, st.y2r, st.duty, st.sick, st.sick4, st.special].map(x => x === "" ? '<span class="muted">-</span>' : esc(x));
+  const nameHtml = ({p, i}) => esc(p.name || "이름 없음") + (i < 0 ? ' <span class="tag">조사일 뒤 소집</span>' : '');
+  /* 소집일자를 넣는 중이면 표를 새로 그리지 않고 숫자만 바꿈(입력 칸에서 커서가 빠지지 않게) */
+  const tb = $("svTable").tBodies[0];
+  const same = tb && tb.rows.length === rows.length && rows.every((r, k) => { const inp = tb.rows[k].querySelector("input[data-start]"); return inp && inp.dataset.start === r.p.id; });
+  if (same) rows.forEach((r, k) => {
+    const tr = tb.rows[k], inp = tr.querySelector("input[data-start]");
+    tr.className = r.i < 0 ? "off" : ""; tr.cells[0].textContent = r.i < 0 ? "" : r.i + 1; tr.cells[1].innerHTML = nameHtml(r);
+    if (document.activeElement !== inp) inp.value = r.st.start;
+    nums(r).forEach((x, j) => { tr.cells[3 + j].innerHTML = x; });
+  });
+  else $("svTable").innerHTML = '<thead><tr><th class="num">연번</th><th>성명</th><th>소집일자</th><th class="num">1년차<br>사용</th><th class="num">1년차<br>잔여</th><th class="num">2년차<br>사용</th><th class="num">2년차<br>잔여</th><th class="num">공무상<br>병가</th><th class="num">공무외<br>병가</th><th class="num">4일 이상<br>(회)</th><th class="num">특별휴가<br>(일)</th></tr></thead><tbody>' +
+    rows.map(r => '<tr' + (r.i < 0 ? ' class="off"' : '') + '><td class="num">' + (r.i < 0 ? '' : r.i + 1) + '</td><td>' + nameHtml(r) + '</td>' +
+      '<td><input type="date" data-start="' + esc(r.p.id) + '" value="' + esc(r.st.start) + '" aria-label="' + esc(r.p.name) + ' 소집일자"></td>' +
+      nums(r).map(x => '<td class="num">' + x + '</td>').join("") + '</tr>').join("") + '</tbody>';
+  const ms = [...months].sort();
+  $("svCover").innerHTML = (ms.length ? '<span>기록 있는 달: ' + esc(svMonthsText(ms)) + '</span><span class="tag">기록 없는 달은 세지 않음</span>' : '<span class="tag warn">날짜별 기록이 아직 없습니다</span>') +
+    (noStart ? '<span class="tag warn">소집일자를 넣으면 연가를 1년차·2년차로 나눠 셉니다</span>' : '');
+  const c = svDay(iso, people);
+  $("svDay").innerHTML = '<thead><tr>' + SV_DAY_COLS.map(([, n]) => '<th class="num">' + n + '</th>').join("") + '</tr></thead><tbody><tr>' + SV_DAY_COLS.map(([k]) => '<td class="num">' + c[k] + '</td>').join("") + '</tr></tbody>';
+  $("svDayTag").innerHTML = '<span class="muted">' + esc(dotIso(iso)) + (isoWork(iso) ? '' : ' (주말·공휴일)') + '</span>' + (c.chk ? ' <span class="tag warn">확인 필요 ' + c.chk + '명은 정상 출근으로 셈</span>' : '');
+}
+$("svBox").addEventListener("toggle", svPaint);
+[["sv_addr","addr"],["sv_tel","tel"],["sv_fax","fax"],["sv_mgr","mgr"],["sv_rank","rank"],["sv_email","email"],["sv_mobile","mobile"],["sv_chkRank","chkRank"],["sv_chkName","chkName"]]
+  .forEach(([id, k]) => $(id).addEventListener("input", e => { db.survey[k] = e.target.value.trim(); save(); }));
+/* 복무기관은 기본값·관찰일지와 같은 하나(set.org) */
+$("sv_org").addEventListener("input", e => { db.set.org = e.target.value.trim(); $("s_org").value = db.set.org; save(); paintObs(); });
+$("sv_date").addEventListener("change", e => { db.survey.date = isoOK(e.target.value) ? e.target.value : ""; save(); svPaint(); });
+$("sv_since").addEventListener("change", e => { db.survey.since = isoOK(e.target.value) ? e.target.value : ""; save(); });
+[["sv_y1","y1"],["sv_y2","y2"]].forEach(([id, k]) => {
+  $(id).addEventListener("input", e => { const v = e.target.value; db.survey[k] = v === "" ? SV_DEF[k] : Math.max(0, Math.round(Number(v) || 0)); save(); svPaint(); });
+  /* 비우고 나가면 기본 일수를 다시 보여 줌 */
+  $(id).addEventListener("change", e => { e.target.value = db.survey[k]; });
+});
+$("svTable").addEventListener("change", e => { const t = e.target, p = t.dataset.start && person(t.dataset.start); if (!p) return; p.start = isoOK(t.value) ? t.value : ""; save(); svPaint(); });
+
+/* 서식 파일: 같은 웹사이트에서, 바탕화면 파일(file://)로 열었으면 웹사이트 주소에서 받아 옴 */
+async function svTemplate(){
+  for (const u of [SV_TPL, SITE + SV_TPL]) {
+    try { const r = await fetch(u, {cache:"no-store"}); if (r.ok) return new Uint8Array(await r.arrayBuffer()); } catch (e) {}
+  }
+  throw new Error("서식");
+}
+async function inflateRaw(u8){ return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()); }
+/* 아주 작은 zip 읽기(서식 파일용) */
+async function readZip(u8){
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), dec = new TextDecoder(), out = [];
+  let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("zip");
+  let o = dv.getUint32(e + 16, true);
+  for (let i = 0, n = dv.getUint16(e + 10, true); i < n; i++) {
+    if (dv.getUint32(o, true) !== 0x02014b50) throw new Error("zip");
+    const method = dv.getUint16(o + 10, true), size = dv.getUint32(o + 20, true), nl = dv.getUint16(o + 28, true), xl = dv.getUint16(o + 30, true), cl = dv.getUint16(o + 32, true), lo = dv.getUint32(o + 42, true);
+    if (method !== 0 && method !== 8) throw new Error("zip");
+    const name = dec.decode(u8.subarray(o + 46, o + 46 + nl)), at = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+    const raw = u8.subarray(at, at + size);
+    out.push({name, data: method === 8 ? await inflateRaw(raw) : raw.slice()});
+    o += 46 + nl + xl + cl;
+  }
+  return out;
+}
+/* 한글 문서(section0.xml) 다루기: 칸은 cellAddr(열, 줄)로 찾고, 바꾼 문단은 줄 배치 정보(linesegarray)를 지워 한글이 다시 계산하게 함 */
+const HPNS = "http://www.hancom.co.kr/hwpml/2011/paragraph";
+const hk = (el, name) => el ? Array.from(el.children).filter(c => c.localName === name && c.namespaceURI === HPNS) : [];
+const htext = el => el ? Array.from(el.getElementsByTagNameNS(HPNS, "t")).map(t => t.textContent).join("") : "";
+function hpara(el){ while (el && !(el.localName === "p" && el.namespaceURI === HPNS)) el = el.parentNode; return el; }
+const hnoLines = p => { if (p) hk(p, "linesegarray").forEach(x => x.remove()); };
+function hsetPara(p, text){
+  if (!p) return;
+  const runs = hk(p, "run"), keep = runs[0]; if (!keep) return;
+  runs.slice(1).forEach(r => { if (Array.from(r.children).every(c => c.localName === "t")) r.remove(); });
+  hk(keep, "t").forEach(t => t.remove());
+  if (text !== "") { const t = p.ownerDocument.createElementNS(HPNS, "hp:t"); t.textContent = text; keep.appendChild(t); }
+  hnoLines(p);
+}
+function hcell(tbl, c, r){
+  for (const tr of hk(tbl, "tr")) for (const tc of hk(tr, "tc")) { const a = hk(tc, "cellAddr")[0]; if (a && +a.getAttribute("colAddr") === c && +a.getAttribute("rowAddr") === r) return tc; }
+  return null;
+}
+function hset(tbl, c, r, v){ const tc = hcell(tbl, c, r); if (tc) hsetPara(hk(hk(tc, "subList")[0], "p")[0], String(v == null ? "" : v)); }
+/* 글자 일부만 바꾸기(빈칸이 있는 "유(   ), 무(   )", "성명 :     (인)" 등) */
+function hreplace(el, re, to){
+  if (!el) return false;
+  for (const t of Array.from(el.getElementsByTagNameNS(HPNS, "t"))) for (const n of Array.from(t.childNodes)) {
+    if (n.nodeType === 3 && re.test(n.nodeValue)) { n.nodeValue = n.nodeValue.replace(re, to); hnoLines(hpara(t)); return true; }
+  }
+  return false;
+}
+/* 표에 줄이 모자라면 마지막 줄을 복사해 늘림 */
+function hgrow(tbl, first, need){
+  const trs = hk(tbl, "tr"), more = need - (trs.length - first);
+  if (more <= 0) return;
+  const last = trs[trs.length - 1], sz0 = hk(hk(last, "tc")[0], "cellSz")[0], h = sz0 ? +sz0.getAttribute("height") || 0 : 0;
+  for (let i = 0; i < more; i++) {
+    const tr = last.cloneNode(true);
+    hk(tr, "tc").forEach(tc => { const a = hk(tc, "cellAddr")[0]; if (a) a.setAttribute("rowAddr", String(trs.length + i)); });
+    tbl.appendChild(tr);
+  }
+  tbl.setAttribute("rowCnt", String(trs.length + more));
+  const sz = hk(tbl, "sz")[0]; if (sz) sz.setAttribute("height", String((+sz.getAttribute("height") || 0) + h * more));
+  hnoLines(hpara(tbl.parentNode));
+}
+function svFill(xml, iso){
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (doc.getElementsByTagName("parsererror").length) throw new Error("xml");
+  const root = doc.documentElement, s = db.survey, people = svPeople(iso), org = obsOrgDefault(), mgr = String(s.mgr || db.set.writer || "").trim();
+  const tbls = Array.from(doc.getElementsByTagNameNS(HPNS, "tbl")).filter(t => { for (let a = t.parentNode; a; a = a.parentNode) if (a.localName === "tbl") return false; return true; });
+  const find = (...w) => tbls.find(t => { const x = htext(t).replace(/\s/g, ""); return w.every(k => x.includes(k)); });
+  const stats = people.map(p => ({p, st: svStats(p, iso)})), start = st => st.start ? fmtIso(st.start) : "";
+  /* 1. 복무기관 현황 (조사일) */
+  hreplace(root, /(조사일\s*:\s*)\d{4}\.[\s.]*\)/, "$1" + dotIso(iso) + ")");
+  const tOrg = find("복무담당", "주소", "팩스");
+  if (tOrg) {
+    hset(tOrg, 1, 0, org);
+    if (s.addr) hset(tOrg, 3, 0, s.addr);
+    if (s.tel) hset(tOrg, 3, 1, s.tel);
+    if (s.fax) hset(tOrg, 5, 1, s.fax);
+    if (mgr) hset(tOrg, 1, 2, "성명: " + mgr);
+    if (s.email) hset(tOrg, 2, 2, "이메일 : " + s.email);
+    if (s.mobile) hset(tOrg, 1, 3, "휴대폰: " + phoneFmt(s.mobile));
+    if (isoOK(s.since)) { const [y, m] = ymDiff(s.since, iso); hset(tOrg, 2, 3, "근무기간 : " + fmtIso(s.since) + " ~ 현재 (" + y + "년 " + m + "개월)"); }
+  }
+  /* 2. 복무분야별 인원 현황 */
+  const tField = find("구분", "합계", "복지시설운영지원");
+  if (tField) {
+    hset(tField, 1, 2, people.length);
+    const by = {}; people.forEach(p => { const c = svFieldCol(p); by[c] = (by[c] || 0) + 1; });
+    Object.keys(by).forEach(c => hset(tField, +c, 2, by[c]));
+  }
+  /* 사회복무요원 근무실태 (실태조사일) */
+  const tDay = find("총복무인원", "정상출근", "유고");
+  if (tDay) { const c = svDay(iso, people); SV_DAY_COLS.forEach(([k], i) => hset(tDay, i + 1, 2, c[k])); }
+  /* 3. 연가 및 병가 현황 */
+  const tLeave = find("연가일수", "병가일수", "소집일자");
+  if (tLeave) {
+    hgrow(tLeave, 3, stats.length);
+    stats.forEach(({p, st}, i) => [i + 1, p.name || "", start(st), st.y1u, st.y1r, st.y2u, st.y2r, st.duty, st.sick, st.sick4 + "회"].forEach((v, c) => hset(tLeave, c, 3 + i, v)));
+  }
+  /* 1) 공무상 병가 처리 현황 */
+  const duty = []; stats.forEach(({p, st}) => st.dutyRuns.forEach(run => duty.push({p, st, run})));
+  hreplace(hk(root, "p").find(p => htext(p).includes("공무상 병가 처리 현황")), /유\(\s*\),\s*무\(\s*\)/, duty.length ? "유(  ○  ), 무(     )" : "유(     ), 무(  ○  )");
+  const tDuty = find("성명", "소집일자", "사유", "기간", "관련근거");
+  if (tDuty && duty.length) {
+    hgrow(tDuty, 1, duty.length);
+    duty.forEach(({p, st, run}, i) => [p.name || "", start(st), svDutyReason(p, run), svPeriod(run)].forEach((v, c) => hset(tDuty, c, 1 + i, v)));
+  }
+  /* 5. 특별휴가 실시 현황: 요원마다 네 줄(10명까지), 25조1항3호(사회복지시설) 칸에 특별휴가 날 수 */
+  const tSp = find("휴가일수", "25조1항3호");
+  if (tSp) stats.slice(0, 10).forEach(({p, st}, i) => { const r = 1 + 4 * i; hset(tSp, 0, r, p.name || ""); hset(tSp, 1, r, start(st)); hset(tSp, 3, r, st.special + "일"); });
+  /* 끝: 작성일, 작성자·확인자 */
+  const tDate = tbls.find(t => htext(t).replace(/\s/g, "").includes("직인") && /^\s*\d{4}\.[\s.]*$/.test(htext(hcell(t, 0, 0))));
+  if (tDate) hset(tDate, 0, 0, dotIso(iso));
+  const tSign = find("작성자", "확인자", "직급");
+  if (tSign) {
+    hset(tSign, 2, 0, org); hset(tSign, 2, 1, org);
+    if (s.rank) hset(tSign, 4, 0, s.rank);
+    if (s.chkRank) hset(tSign, 4, 1, s.chkRank);
+    if (mgr) hreplace(hcell(tSign, 5, 0), /:\s*\(인\)/, ": " + mgr + " (인)");
+    if (s.chkName) hreplace(hcell(tSign, 5, 1), /:\s*\(인\)/, ": " + s.chkName + " (인)");
+  }
+  let out = new XMLSerializer().serializeToString(doc);
+  if (!/^<\?xml/.test(out)) out = xml.slice(0, xml.indexOf("?>") + 2) + out;
+  return {xml: out, cut: Math.max(0, stats.length - 10)};
+}
+async function svHwpx(iso){
+  if (typeof DecompressionStream === "undefined") throw new Error("browser");
+  const files = await readZip(await svTemplate());
+  const sec = files.find(f => f.name === "Contents/section0.xml"); if (!sec) throw new Error("zip");
+  const r = svFill(new TextDecoder().decode(sec.data), iso);
+  sec.data = new TextEncoder().encode(r.xml);
+  /* 미리보기 그림(빈 서식 모양)은 뺌. mimetype·version.xml은 압축 없이 맨 앞 */
+  const blob = await makeZip(files.filter(f => f.name !== "Preview/PrvImage.png").map(f => ({name: f.name, data: f.data, store: f.name === "mimetype" || f.name === "version.xml"})));
+  return {blob, cut: r.cut};
+}
+$("svHwpx").addEventListener("click", async () => {
+  const st = $("svStatus"), iso = svIso();
+  if (!db.people.length) { st.textContent = "요원이 없습니다."; st.className = "status err"; return; }
+  try {
+    st.textContent = "실태조사서를 만드는 중…"; st.className = "status";
+    const r = await svHwpx(iso), fname = "사회복무요원 복무관리 실태조사서(" + fmtIso(iso) + ").hwpx";
+    await saveFile(fname, r.blob, "application/hwp+zip", st);
+    if (!/err/.test(st.className)) st.textContent = "한글 파일 ‘" + fname + "’로 내려받았습니다. 한글에서 열어 나머지 칸을 채우세요." + (r.cut ? " 특별휴가 표는 10명까지만 넣었습니다." : "");
+  } catch (e) {
+    st.textContent = e && e.message === "서식" ? "실태조사서 서식을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요."
+      : e && e.message === "browser" ? "이 브라우저에서는 한글 파일을 만들 수 없습니다. 엣지나 크롬 최신판으로 열어 주세요." : "한글 파일을 만들지 못했습니다.";
+    st.className = "status err";
+  }
+});
 
 /* ---------- 백업 ---------- */
 $("bkSave").addEventListener("click", () => saveFile("복무상황부_백업_" + new Date().toISOString().slice(0,10) + ".json", JSON.stringify(db, null, 1), "application/json", $("bkStatus")));
