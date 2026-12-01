@@ -221,6 +221,9 @@ table.obs td.sk{text-align:center}
 input[data-combo],table.obs input[data-combo]{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a94a6' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;background-size:10px 6px;padding-right:20px}
 table.obs input[data-combo]{padding-right:18px}
 table.obs input[data-combo="work"]{font-size:13px;padding-left:4px}
+table.obs td.two input{padding-top:5px;padding-bottom:5px}
+table.obs td.two input + input{border-top:1px dashed var(--line)}
+table.obs td.two input + input::placeholder{font-size:12px}
 .combo{position:fixed;z-index:60;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.18);padding:4px;max-height:240px;overflow:auto;font-size:14px}
 .combo div{padding:7px 12px;border-radius:6px;cursor:pointer;white-space:nowrap}
 .combo div.cur{font-weight:700}
@@ -1012,7 +1015,7 @@ async function saveForms(list, statusEl){
 /* 근무내용도 같은 방식(2026-12-01 사용자 요청 "근무내용은 1층 사무업무지원, 2층 세탁업무 지원, 3층 프로그램 보조 이것도 필터를 넣어서 선택할 수 있게") */
 const COMBO_LISTS = {dept: () => splitList(db.set.depts), work: () => splitList(db.set.works)};
 const comboList = input => (COMBO_LISTS[input.dataset.combo] || (() => []))();
-const COMBO_ATTR = (kind = "dept") => { const l = COMBO_LISTS[kind](); return ' data-combo="' + kind + '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="comboList" placeholder="' + esc(kind === "dept" ? (l.join("·") || "직접 입력") : (l.length ? "눌러서 고르기" : "직접 입력")) + '"'; };
+const COMBO_ATTR = (kind = "dept", ph) => { const l = COMBO_LISTS[kind](); return ' data-combo="' + kind + '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="comboList" placeholder="' + esc(ph || (kind === "dept" ? (l.join("·") || "직접 입력") : (l.length ? "눌러서 고르기" : "직접 입력"))) + '"'; };
 let comboEl = null, comboFor = null, comboIdx = -1;
 function comboShow(input, filter){
   const all = comboList(input), v = filter ? input.value.trim().toLowerCase() : "";
@@ -1122,8 +1125,13 @@ function obsDefault(p, iso){
 }
 /* 연가·병가·공가·특휴·교육·결근인 날은 출근·퇴근을 언제나 "-"로 (2026-11-27 사용자 요청 "공가나 병가는 출퇴근시간을 -", "연가도", "교육도").
    달력이 휴가이거나, 관찰일지 근무내용·배치부서에 휴가 이름을 적었을 때 모두 해당 */
+/* 두 층 근무(2026-12-01 사용자 요청 "가끔 한 명이 2개의 층에서 근무를 보조할 때가 있어, 2칸이 들어갈 수 있게, 내용도 수정 가능하도록"):
+   배치부서·근무내용은 칸이 둘. 저장은 예전처럼 글자 하나에 줄바꿈(\n)으로 이어 둠(예전 기록은 첫 칸으로 그대로 읽힘) */
+const twoOf = v => { const a = String(v == null ? "" : v).split("\n"); return [a[0] || "", a.slice(1).join(" ").trim()]; };
+const twoJoin = (a, b) => { a = String(a || "").trim(); b = String(b || "").trim(); return b ? a + "\n" + b : a; };
+const twoLines = v => String(v == null ? "" : v).split("\n").map(x => x.trim()).filter(Boolean);
 function obsLeaveCode(v){
-  const t = String(v || "").replace(/\s/g, "");
+  const t = (twoLines(v)[0] || "").replace(/\s/g, "");
   if (!t) return null;
   if (t === "연가") return "연가";
   if (t === "병가" || t === "일반병가") return "병가";
@@ -1204,10 +1212,10 @@ function paintObs(){
     html += '<tr data-pid="' + p.id + '"' + (r.skip ? ' class="off"' : "") + '>' +
       '<td class="c">' + (r.skip ? "" : ++n) + '</td>' +
       '<td class="nm">' + esc(p.name) + tag + '</td>' +
-      '<td><input type="text" data-o="dept" value="' + esc(r.dept) + '" aria-label="배치부서"' + COMBO_ATTR() + '></td>' +
+      obsTwoCell("dept", r.dept, "배치부서") +
       '<td><input type="text" data-o="tin" inputmode="numeric" value="' + esc(r.tin) + '" placeholder="00:00" aria-label="출근 시간"' + (r.lock ? LOCK_ATTR : "") + '></td>' +
       '<td><input type="text" data-o="tout" inputmode="numeric" value="' + esc(r.tout) + '" placeholder="00:00" aria-label="퇴근 시간"' + (r.lock ? LOCK_ATTR : "") + '></td>' +
-      '<td><input type="text" data-o="work" value="' + esc(r.work) + '" aria-label="근무내용"' + COMBO_ATTR("work") + '></td>' +
+      obsTwoCell("work", r.work, "근무내용") +
       '<td><textarea data-o="note" rows="2" aria-label="특이사항 및 관찰내용">' + esc(r.note) + '</textarea></td>' +
       '<td class="sk"><input type="checkbox" data-o="skip"' + (r.skip ? "" : " checked") + ' aria-label="' + esc(p.name) + ' 인쇄에 넣기" style="width:auto"></td></tr>';
   });
@@ -1215,6 +1223,18 @@ function paintObs(){
   if ($("obsPrevBox").open) obsPreviewSoon();
 }
 /* 칸을 고치면 기본값과 다를 때만 저장. 배치부서·근무내용은 요원 기본값이 비어 있으면 기본값으로도 기억 */
+/* 배치부서·근무내용 칸: 위 칸(평소)과 아래 칸(두 번째 층, 비워 두면 한 줄) */
+function obsTwoCell(k, v, label){
+  const [a, b] = twoOf(v);
+  /* 칸보다 긴 글은 마우스를 올리면 전체가 보이게(title) */
+  return '<td class="two"><input type="text" data-o="' + k + '" data-slot="0" value="' + esc(a) + '" title="' + esc(a) + '" aria-label="' + label + '"' + COMBO_ATTR(k) + '>' +
+    '<input type="text" data-o="' + k + '" data-slot="1" value="' + esc(b) + '" title="' + esc(b) + '" aria-label="' + label + ' 두 번째"' + COMBO_ATTR(k, "+ 두 번째") + '></td>';
+}
+/* 한 칸의 값: 두 칸이면 줄바꿈으로 이음 */
+function obsCellVal(tr, k){
+  const ins = tr.querySelectorAll('input[data-o="' + k + '"]');
+  return ins.length > 1 ? twoJoin(ins[0].value, ins[1].value) : (ins[0] ? ins[0].value : "");
+}
 function obsSet(pid, k, v){
   const p = person(pid); if (!p) return;
   const base = obsDefault(p, obsIso), g = obsGrp(base.code);
@@ -1234,8 +1254,10 @@ function obsSet(pid, k, v){
 }
 $("obsTable").addEventListener("input", e => {
   const t = e.target, tr = t.closest("tr[data-pid]"); if (!tr || !t.dataset.o || t.type === "checkbox") return;
-  obsSet(tr.dataset.pid, t.dataset.o, t.value);
-  if (t.dataset.o === "work" || t.dataset.o === "dept") obsRefreshTimes(tr);
+  const two = t.dataset.o === "work" || t.dataset.o === "dept";
+  if (two) t.title = t.value;
+  obsSet(tr.dataset.pid, t.dataset.o, two ? obsCellVal(tr, t.dataset.o) : t.value);
+  if (two) obsRefreshTimes(tr);
 });
 const LOCK_ATTR = ' readonly title="휴가인 날은 출근·퇴근을 ‘-’로 둡니다"';
 /* 근무내용·배치부서를 고치면 그 줄의 시간 칸만 바로 바꿈(표 전체를 다시 그리지 않아 쓰던 칸이 그대로) */
@@ -1264,10 +1286,11 @@ function obsCalHint(p, v){
 $("obsTable").addEventListener("change", e => {
   const t = e.target, tr = t.closest("tr[data-pid]"); if (!tr || !t.dataset.o) return;
   if (t.type === "checkbox") { obsSet(tr.dataset.pid, "skip", !t.checked); paintObs(); return; }
-  if (t.dataset.o === "work" || t.dataset.o === "dept") { obsRefreshTimes(tr); const p0 = person(tr.dataset.pid); if (p0) obsCalHint(p0, t.value); }
+  if (t.dataset.o === "work" || t.dataset.o === "dept") { obsRefreshTimes(tr); const p0 = person(tr.dataset.pid); if (p0) obsCalHint(p0, obsCellVal(tr, t.dataset.o)); }
   if (t.dataset.o === "tin" || t.dataset.o === "tout") { const v = normTime(t.value); if (v !== t.value) { t.value = v; obsSet(tr.dataset.pid, t.dataset.o, v); } }
   /* 배치부서·근무내용은 요원 기본값이 비어 있으면 처음 쓴 값을 기본값으로 기억(다른 날에도 자동으로 들어감) */
-  const k = t.dataset.o, p = person(tr.dataset.pid), v = t.value.trim();
+  /* 두 칸이면 위 칸(평소 층)만 기본값으로 기억(두 층은 가끔이라서) */
+  const k = t.dataset.o, p = person(tr.dataset.pid), v = (k === "dept" || k === "work") ? twoOf(obsCellVal(tr, k))[0].trim() : t.value.trim();
   if ((k === "dept" || k === "work") && p && !p[k] && v && v !== "-" && !obsLeaveCode(v) && !OBS_LEAVE[obsDefault(p, obsIso).code]) { p[k] = v; save(); if (p.id === cur.pid) paintPerson(); }
 });
 /* 관찰일지 기관명 칸을 고치면 모든 날(그리고 복무상황부 복무기관 기본값)이 함께 바뀜 */
@@ -1341,7 +1364,7 @@ function obsSheet(iso){
     '<table class="main"><colgroup>' + W.map(x => '<col style="width:' + x + '%">').join("") + '</colgroup>' +
       '<tr class="hd"><td class="g" rowspan="2">순번</td><td class="g" rowspan="2">성명</td><td class="g" rowspan="2">배치부서</td><td class="g" colspan="2">근무시간</td><td class="g" rowspan="2">근무내용</td><td class="g" rowspan="2">특이사항 및 관찰내용<br>(태도, 컨디션, 건강, 안전 등)</td><td class="g" rowspan="2">작성자(인)</td></tr>' +
       '<tr class="hd"><td class="g">출근</td><td class="g">퇴근</td></tr>' +
-      rows.map(([p, r], i) => '<tr class="bd" style="height:' + rowH.toFixed(2) + 'mm"><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td>' + esc(r.dept) + '</td><td>' + esc(r.tin) + '</td><td>' + esc(r.tout) + '</td><td>' + esc(r.work) + '</td><td class="nt">' + esc(r.note) + '</td><td></td></tr>').join("") +
+      rows.map(([p, r], i) => '<tr class="bd" style="height:' + rowH.toFixed(2) + 'mm"><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td>' + twoLines(r.dept).map(esc).join("<br>") + '</td><td>' + esc(r.tin) + '</td><td>' + esc(r.tout) + '</td><td>' + twoLines(r.work).map(esc).join("<br>") + '</td><td class="nt">' + esc(r.note) + '</td><td></td></tr>').join("") +
     '</table>' +
     '<p class="foot">' + OBS_FOOT + '</p>' +
   '</section>';
@@ -1397,7 +1420,7 @@ function hwpxPage(iso, i, T, idBase){
   const cellP = (j, lines) => (lines.length ? lines : [""]).map(line => fill(T.cells[j].p, {RUN: line ? "<hp:t>" + xesc(line) + "</hp:t>" : ""})).join("");
   const body = rows.map(([p, r], k) => {
     const note = String(r.note || "").split(/\r?\n/).map(l => l.replace(/^\s*[-–·•]\s*/, "").trim()).filter(Boolean);
-    const vals = [[String(k + 1)], [p.name], [r.dept], [r.tin], [r.tout], [r.work], note, [""]];
+    const vals = [[String(k + 1)], [p.name], twoLines(r.dept), [r.tin], [r.tout], twoLines(r.work), note, [""]];
     return "<hp:tr>" + T.cells.map((c, j) => fill(c.tc, {R: String(3 + k), H: String(hs[k]), PS: (j === 6 && !note.length) ? fill(T.cells[7].p, {RUN: ""}) : cellP(j, vals[j].filter(v => v !== "" && v != null))})).join("") + "</hp:tr>";
   }).join("");
   const tbl = fill(T.tblOpen, {TID1: String(idBase + 2 * i + 1), Z1: String(2 * i + 1), ROWCNT: String(3 + rows.length), TBLH: String(T.headH + hs.reduce((a, c) => a + c, 0))}) +
@@ -1410,7 +1433,7 @@ function hwpxPreview(isos){
   isos.slice(0, 2).forEach(iso => {
     const [, m, d] = iso.split("-").map(Number), h = obsHead(iso);
     lines.push("<결 재><담당자><사무국장><원장><><><>", "", "사회복무요원 일일 관찰일지", "", "<기관명><" + h.org + "><작성일><" + m + "/" + d + "><작성자><" + h.writer + ">");
-    obsPeople(iso).map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip).forEach(([p, r], k) => lines.push("<" + (k + 1) + "><" + p.name + "><" + r.dept + "><" + r.tin + "><" + r.tout + "><" + r.work + "><" + String(r.note || "").replace(/^\s*-\s*/, "").replace(/\s*\r?\n\s*-?\s*/g, " ") + "><>"));
+    obsPeople(iso).map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip).forEach(([p, r], k) => lines.push("<" + (k + 1) + "><" + p.name + "><" + twoLines(r.dept).join(", ") + "><" + r.tin + "><" + r.tout + "><" + twoLines(r.work).join(", ") + "><" + String(r.note || "").replace(/^\s*-\s*/, "").replace(/\s*\r?\n\s*-?\s*/g, " ") + "><>"));
     lines.push("", OBS_FOOT, "");
   });
   return lines.join("\r\n").slice(0, 2000);
