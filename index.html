@@ -93,10 +93,6 @@ button:disabled{opacity:.5;cursor:default}
 .status{font-size:13px;color:var(--muted);min-height:1.2em}
 .status.err{color:var(--warn)}
 
-#pasteBox{min-height:0;resize:none;text-align:center;border:2px dashed var(--accent);background:var(--s-leave);color:var(--ink)}
-#pasteBox::placeholder{color:var(--s-leave-ink);font-weight:600}
-#drop{border:2px dashed var(--line);border-radius:10px;padding:22px 16px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;cursor:pointer}
-#drop.over{border-color:var(--accent);background:var(--s-leave)}
 #pzone{border:2px dashed var(--accent);background:var(--s-leave);color:var(--ink);border-radius:8px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;cursor:text}
 #pzone:focus{outline:3px solid var(--accent);outline-offset:2px}
 #pzone.over{background:var(--panel)}
@@ -106,7 +102,6 @@ button:disabled{opacity:.5;cursor:default}
 #pzone:focus .pz-ready{display:inline}
 .pmsg{font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pmsg.err{color:var(--warn)}
-#drop strong{font-size:15px}
 
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border-radius:999px;padding:5px 12px;font-size:14px}
@@ -229,7 +224,6 @@ table.obs td.sk{text-align:center}
 .obs-info input{border:0;border-radius:0;background:transparent;text-align:center;height:100%}
 #obsFrameWrap{overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#fff;margin-top:8px}
 #obsFrame{display:block;width:1080px;height:860px;border:0;background:#fff;transform-origin:0 0}
-.preview{border:1px solid var(--accent);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
 details > summary{cursor:pointer;font-weight:600;font-size:14px}
 details[open] > summary{margin-bottom:10px}
 .confirm{display:inline-flex;gap:6px;align-items:center}
@@ -247,7 +241,6 @@ details[open] > summary{margin-bottom:10px}
   <h1 class="brand">복무요원 복무상황부</h1>
   <div class="grp">기록</div>
   <button type="button" data-view="person">요원별 근태</button>
-  <button type="button" data-view="up">한꺼번에 넣기</button>
   <button type="button" data-view="cal">복무 달력</button>
   <div class="grp">작성</div>
   <button type="button" data-view="obs">일일 관찰일지</button>
@@ -264,22 +257,6 @@ details[open] > summary{margin-bottom:10px}
     </div>
     <button type="button" class="sm" id="deskBtn" hidden>바탕화면에 두기</button>
   </header>
-
-  <section class="panel" id="upPanel" data-view="up" hidden>
-    <div class="band"><h2>근태현황 넣기 · 여러 요원 한꺼번에</h2><span class="tag" id="aiTag" hidden>사진도 읽음</span></div>
-    <textarea id="pasteBox" rows="2" placeholder="포털 근태현황 표를 마우스로 끌어 선택 → Ctrl+C → 여기를 누르고 Ctrl+V" aria-label="근태현황 표 붙여 넣기"></textarea>
-    <div id="drop" tabindex="0" role="button" aria-label="근태현황 그림이나 엑셀 파일 올리기">
-      <strong id="dropMain">근태현황 그림(PNG)이나 엑셀 파일을 끌어 놓거나 눌러서 고르기</strong>
-      <span class="muted" id="dropSub">엑셀이 없으면 ‘요원별 근태’ 달력에서 연가·병가 날만 눌러 바꾸면 됩니다</span>
-      <input type="file" id="file" accept=".xlsx,.xls,.csv,image/*" multiple hidden>
-    </div>
-    <div class="status" id="upStatus"></div>
-    <div class="row" id="scanRow" hidden>
-      <button type="button" id="scanBtn">종이 복무상황부 스캔 올리기 (PDF·그림)</button>
-      <input type="file" id="scanFile" accept=".pdf,application/pdf,image/*" multiple hidden>
-    </div>
-    <div id="preview" hidden></div>
-  </section>
 
   <section class="panel" data-view="person">
     <div class="band"><h2>요원별 근태</h2><div class="row"><button id="addP" type="button" class="sm">+ 요원 추가</button></div></div>
@@ -596,7 +573,7 @@ function portalCheck(ym, pid){
 
 /* ---------- 왼쪽 메뉴 (2026-11-30 사용자 요청 "복무달력, 실태조사서 같은 항목들이 밑으로 쭉 나열되게 하지 말고 스크린샷처럼 왼쪽 옆으로 나열되게") ----------
    메뉴를 누르면 그 칸만 오른쪽에 보임. 고른 화면은 db.ui.view에 기억하고, 주소 끝(#cal 등)으로도 열 수 있음 */
-const VIEWS = ["person","up","cal","obs","pay","sv","set"];
+const VIEWS = ["person","cal","obs","pay","sv","set"];
 const YM_VIEWS = new Set(["person","cal","pay"]);   /* 맨 위 '복무 연월'을 쓰는 화면 */
 function curView(){ return VIEWS.includes(db.ui.view) ? db.ui.view : "person"; }
 function paintTop(){ const v = curView(); $("ymRow").hidden = !YM_VIEWS.has(v); $("topBar").hidden = $("ymRow").hidden && $("deskBtn").hidden; }
@@ -1764,25 +1741,15 @@ const PROMPT = [
   "규칙: 생년월일·주민번호·연락처는 절대 적지 마라. 합계 표가 없으면 summary는 [], 날짜별 목록이 없으면 days는 []. 날짜별 목록은 한 줄도 빠뜨리지 말고 모두 적어라. 숫자 칸은 숫자로 적어라."
 ].join("\n");
 
-let sample = null, imgOK = false, results = [];
-function setUp(msg, err){ $("upStatus").textContent = msg; $("upStatus").className = "status" + (err ? " err" : ""); }
-function paintAIMode(){
-  const ai = !!(sample && imgOK);
-  $("aiTag").hidden = !ai;
-  $("scanRow").hidden = !ai;
-  $("file").accept = ".xlsx,.xls,.csv,image/*";
-  $("dropMain").textContent = "근태현황 그림(PNG)이나 엑셀 파일을 끌어 놓거나 눌러서 고르기";
-  $("dropSub").textContent = "포털에서 요원을 한 명씩 눌러 캡처하고 차례로 Ctrl+V · 다 넣은 뒤 한 번에 채웁니다" + (ai ? "" : " · 그림은 이 컴퓨터 안에서 읽습니다");
-}
+let sample = null, imgOK = false;
+/* Claude 안에서 열면(window.claude) 파일 저장(downloads)과 AI 캡처 읽기(sample)를 씀. 웹사이트판에서는 쓰이지 않음 */
 (async () => {
   if (window.claude) {
     try { downloads = await window.claude.use("downloads"); } catch (e) { downloads = null; }
     try { sample = await window.claude.use("sample"); } catch (e) { sample = null; }
     if (sample) { try { const l = await sample.limits(); imgOK = !!(l && l.images); } catch (e) { imgOK = false; } }
   }
-  paintAIMode();
 })();
-paintAIMode();
 
 function mapKind(t){
   t = String(t || "").replace(/\s/g, "");
@@ -1819,102 +1786,7 @@ function parseReply(text){
   const sel = String(o.selected || "").trim();
   return {summary, days, ym, selected: sel};
 }
-function matchTarget(r){
-  if (!r.days.length) return "";
-  let nm = r.selected || (r.summary.length === 1 ? r.summary[0].name : "");
-  /* 같이 붙여 넣은 합계표, 이미 저장된 이번 달 포털 합계도 함께 봄 */
-  const pool = r.summary.length ? r.summary : results.flatMap(x => x.summary).concat(db.people.map(p => { const R = rec(r.ym || cur.ym, p.id); return R && R.portal ? Object.assign({name:p.name}, R.portal) : null; }).filter(Boolean));
-  if (!nm && pool.length) {
-    /* 이름이 없는 날짜 목록: 연가·병가 등 날 수가 합계표와 꼭 맞는 요원이 한 명이면 그 요원 */
-    const c = {}; r.days.forEach(x => { const k = mapKind(x.kind); c[k] = (c[k] || 0) + 1; });
-    const work = r.days.filter(x => mapKind(x.kind) !== "휴일").length;
-    const fit = pool.filter(s => s.workdays === work && s.annual === (c.연가 || 0) && s.sick === (c.병가 || 0) && s.sickDuty === (c.공병 || 0) && s.special === (c.특휴 || 0) && s.absent === (c.결근 || 0));
-    const names = [...new Set(fit.map(s => s.name))];
-    if (names.length === 1) nm = names[0];
-  }
-  const hit = db.people.find(p => p.name === nm) || (r.ocr ? nearName(nm) : null);
-  return hit ? hit.id : (nm ? "new:" + nm : (person(cur.pid) ? cur.pid : "new:"));
-}
-/* 캡처를 한 명씩 넣으면 결과가 쌓임. 같은 합계표는 한 번만 두고, 같은 요원·같은 달 날짜 목록은 새 것으로 바꿈 */
 const nameClose = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.length >= 3 && [...a].filter((ch, i) => ch !== b[i]).length === 1);
-function targetName(r){ return r.target.startsWith("new:") ? r.target.slice(4) : ((person(r.target) || {}).name || ""); }
-function addResult(r){
-  r.target = matchTarget(r);
-  if (r.summary.length) {
-    /* 같은 합계표(이름이 절반 넘게 겹침)는 하나로 합침. 먼저 읽은 값은 두고, 빠졌던 요원만 더함 */
-    const prev = results.find(x => !x.scan && x.summary.length && r.summary.filter(y => x.summary.some(z => nameClose(y.name, z.name))).length * 2 > Math.min(x.summary.length, r.summary.length));
-    if (prev) { r.summary.forEach(y => { if (!prev.summary.some(z => nameClose(y.name, z.name))) prev.summary.push(y); }); r.summary = []; }
-  }
-  if (r.days.length && r.target && r.target !== "new:") {
-    results = results.filter(x => {
-      if (x.scan || !x.days.length || x.target !== r.target || (x.ym && r.ym && x.ym !== r.ym)) return true;
-      if (x.summary.length) { x.days = []; return true; }
-      return false;
-    });
-  }
-  if (r.summary.length || r.days.length) results.push(r);
-  return r;
-}
-function progressHtml(){
-  const names = [];
-  results.forEach(r => r.summary.forEach(x => { if (!names.some(n => nameClose(n, x.name))) names.push(x.name); }));
-  if (names.length < 2) return "";
-  const done = results.filter(r => r.days.length).map(targetName);
-  const left = names.filter(n => !done.some(d => nameClose(d, n)));
-  return '<div class="row"><span class="muted">날짜 목록</span>' + names.map(n => { const ok = done.some(d => nameClose(d, n)); return '<span class="tag' + (ok ? " ok" : "") + '">' + (ok ? "✓ " : "") + esc(n) + '</span>'; }).join("") +
-    (left.length ? '<span class="muted">남은 요원 ' + left.length + '명</span>' : '<span class="tag ok">모두 넣음</span>') + '</div>';
-}
-function afterCapture(errs){
-  paintPreview();
-  if (!results.length) { setUp(errs[0] || "읽지 못했습니다.", true); return; }
-  if (errs.length) { setUp(errs[0], true); return; }
-  const last = [...results].reverse().find(r => r.days.length), who = last ? targetName(last) : "";
-  setUp((who ? who + " 님 날짜 목록을 읽었습니다." : "읽었습니다.") + " 다음 요원을 포털에서 눌러 캡처한 뒤 Ctrl+V로 붙여 넣으세요. 다 넣었으면 ‘달력에 채우기’를 누르세요.");
-}
-function paintPreview(){
-  const box = $("preview");
-  if (!results.length) { box.hidden = true; box.innerHTML = ""; return; }
-  box.hidden = false;
-  box.innerHTML = progressHtml() + results.map((r, i) => {
-    if (r.scan) return scanBlock(r, i).replace("</strong>", '</strong> <button type="button" class="sm" data-rm="' + i + '">빼기</button>');
-    let h = '<div class="preview" data-i="' + i + '"><div class="row" style="justify-content:space-between"><span class="row"><strong>' + (r.days.length && !r.summary.length ? esc(targetName(r) || "날짜 목록") : "읽은 결과 " + (results.length > 1 ? (i + 1) : "")) + '</strong><button type="button" class="sm" data-rm="' + i + '">빼기</button></span>' + (r.ocr ? '<span class="tag warn">그림 글자 인식 · 숫자 확인</span> ' : "") + (r.ym ? '<span class="tag">' + r.ym.replace("-", "년 ") + '월</span>' : "") + '</div>';
-    if (r.summary.length && r.ocr) h += '<div class="row muted">합계표 (이름이 틀렸으면 고쳐 주세요):</div><div class="row">' + r.summary.map((s, j) => '<label class="row muted" style="gap:4px"><input type="text" data-sn="' + i + ':' + j + '" value="' + esc(s.name) + '" style="width:84px" aria-label="성명"> 출근일수 ' + s.workdays + ' · 연가 ' + s.annual + ' · 병가 ' + s.sick + (s.special ? ' · 특휴 ' + s.special : "") + '</label>').join("") + '</div>';
-    else if (r.summary.length) h += '<div class="muted">합계표: ' + r.summary.map(s => esc(s.name) + ' (출근일수 ' + s.workdays + ', 연가 ' + s.annual + ', 병가 ' + s.sick + (s.special ? ', 특휴 ' + s.special : "") + ')').join(" · ") + '</div>';
-    if (r.days.length) {
-      const c = {}; r.days.forEach(x => { const k = mapKind(x.kind); c[k] = (c[k] || 0) + 1; });
-      const odd = r.days.filter(x => mapKind(x.kind) === "확인").map(x => x.date.slice(5) + " " + x.kind);
-      if (r.ocr && r.ym) { const seen = new Set(r.days.map(x => x.date)); for (let d = 1; d <= dim(r.ym); d++) if (!isHoli(r.ym, d) && !seen.has(r.ym + "-" + pad(d))) odd.push(pad(+r.ym.slice(5)) + "-" + pad(d) + " 못 읽음"); }
-      h += '<div class="row"><span class="muted">날짜별 목록 ' + r.days.length + '일 (' + Object.entries(c).map(([k, n]) => (CODES.find(z => z[0] === k) || [k, k])[1] + ' ' + n).join(", ") + ') →</span>' +
-        '<select data-target="' + i + '" style="width:auto">' +
-          db.people.map(p => '<option value="' + p.id + '"' + (r.target === p.id ? " selected" : "") + '>' + esc(p.name) + '</option>').join("") +
-          (r.target.startsWith("new:") ? '<option value="' + esc(r.target) + '" selected>새 요원' + (r.target.length > 4 ? ": " + esc(r.target.slice(4)) : "") + '</option>' : '<option value="new:">새 요원</option>') +
-        '</select></div>';
-      if (odd.length) h += '<div><span class="tag warn">확인 필요</span> <span class="muted">' + esc(odd.join(", ")) + '</span></div>';
-    }
-    return h + '</div>';
-  }).join("") + '<div class="row"><button type="button" class="pri" id="applyAll">달력에 채우기</button><button type="button" id="cancelAll">취소</button></div>';
-}
-$("preview").addEventListener("change", e => {
-  const s = e.target.closest("[data-target]"); if (s) { results[+s.dataset.target].target = s.value; return; }
-  const sc = e.target.closest("[data-scn]");
-  if (sc) { const r = results[+sc.dataset.scn], nw = sc.value.trim(); if (!nw) { sc.value = r.scan.header.name; return; } r.scan.header.name = nw; r.target = scanTarget(nw); paintPreview(); return; }
-  const n = e.target.closest("[data-sn]");
-  if (n) {
-    const [i, j] = n.dataset.sn.split(":").map(Number), sm = results[i].summary[j], old = sm.name, nw = n.value.trim();
-    if (!nw || nw === old) { n.value = old; return; }
-    sm.name = nw;
-    results.forEach(r => { if (r.target === "new:" + old) r.target = "new:" + nw; });
-    results.forEach(r => { if (r.days.length && r.target.startsWith("new:")) r.target = matchTarget(r); });
-    paintPreview();
-  }
-});
-$("preview").addEventListener("click", e => {
-  if (e.target.id === "cancelAll") { results = []; paintPreview(); setUp(""); }
-  const rm = e.target.closest("[data-rm]");
-  if (rm) { results.splice(+rm.dataset.rm, 1); paintPreview(); setUp(results.length ? "뺐습니다." : ""); }
-  if (e.target.id === "applyAll") applyResults();
-});
-/* 글자 인식은 이름 한 글자를 틀릴 수 있어, 글자 수가 같고 한 글자만 다른 기존 요원이 한 명이면 그 요원으로 봄 */
 function nearName(name){
   if (!name || name.length < 3) return null;
   const c = db.people.filter(x => x.name && x.name.length === name.length && [...x.name].filter((ch, i) => ch !== name[i]).length === 1);
@@ -1942,57 +1814,16 @@ function savePortal(r, ym){
     const {name, ...rest} = s; R.portal = rest;
   });
 }
-function applyResults(){
-  let lastYm = cur.ym, lastPid = cur.pid, filled = 0, added = db.people.length;
-  results.forEach(r => {
-    if (r.scan) { const pid = applyScan(r); if (pid) { lastPid = pid; filled++; lastYm = r.ym; } return; }
-    const ym = r.ym || cur.ym;
-    savePortal(r, ym);
-    if (r.days.length) {
-      const p = r.target && !r.target.startsWith("new:") && person(r.target) ? person(r.target) : findOrAdd(r.target ? r.target.slice(4) : "", r.ocr);
-      fillDays(p.id, r, ym); filled++;
-      lastPid = p.id;
-    }
-    lastYm = ym;
-  });
-  added = db.people.length - added;
-  cur.ym = lastYm; cur.pid = lastPid || cur.pid;
-  results = []; paintPreview(); paint();
-  setUp("채웠습니다." + (filled ? " 요원 달력 " + filled + "개." : "") + (added ? " 새 요원 " + added + "명 추가." : "") + " ‘요원별 근태’에서 달력을 확인해 주세요.");
-  $("upStatus").insertAdjacentHTML("beforeend", ' <button type="button" class="sm" data-view="person">요원별 근태 보기</button>');
-}
 function errMsg(e){
   const c = e && e.code;
-  if (c === "not_granted") return "AI 사용을 허락하지 않아 읽지 못했습니다. 포털 엑셀 파일을 올리거나 달력을 직접 고치세요.";
+  if (c === "not_granted") return "AI 사용을 허락하지 않아 읽지 못했습니다. 달력을 직접 고치세요.";
   if (c === "rate_limited") return "요청이 많아 잠시 막혔습니다. 1분쯤 뒤에 다시 올려 주세요.";
-  if (c === "images_unavailable") return "이 화면에서는 사진을 읽을 수 없습니다. 포털 엑셀 파일을 올리거나 달력을 직접 고치세요.";
+  if (c === "images_unavailable") return "이 화면에서는 사진을 읽을 수 없습니다. 달력을 직접 고치세요.";
   if (e && (e.message === "bad" || e.message === "empty" || e instanceof SyntaxError)) return "그림에서 내용을 찾지 못했습니다. 잘 보이게 다시 찍거나 스캔해서 올려 주세요.";
   return "사진을 읽지 못했습니다. 다시 올리거나 달력을 직접 고치세요.";
 }
 let reading = false;
-const isSheet = f => /\.(xlsx|xls|csv)$/i.test(f.name || "") || /spreadsheet|excel|csv/.test(f.type || "");
-async function readFiles(files){
-  files = files.filter(Boolean);
-  const sheets = files.filter(isSheet), imgs = files.filter(f => !isSheet(f) && /^image\//.test(f.type));
-  if (sheets.length) return readSheets(sheets);
-  if (imgs.length) return readImages(imgs);
-  setUp("그림(PNG, JPG)이나 엑셀 파일(.xlsx, .xls, .csv)만 올릴 수 있습니다.", true);
-}
-async function readImages(files){
-  if (!(sample && imgOK)) return readImagesOCR(files);
-  if (reading) return;
-  reading = true;
-  const errs = [];
-  for (let i = 0; i < files.length; i++) {
-    setUp("사진을 읽는 중… " + (files.length > 1 ? "(" + (i + 1) + "/" + files.length + ") " : "") + "30초쯤 걸립니다.");
-    try {
-      const out = await sample(PROMPT, {images:[files[i]], cache:false});
-      addResult(parseReply(out.text));
-    } catch (e) { errs.push(errMsg(e)); if (e && (e.code === "not_granted" || e.code === "rate_limited")) break; }
-  }
-  reading = false;
-  afterCapture(errs);
-}
+
 /* ---------- 그림(PNG 등) 글자 인식: AI 없이 이 컴퓨터 안에서 읽음 (tesseract.js, 한국어 자료는 처음 한 번 내려받음) ---------- */
 const OCR_V = {js:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js", worker:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js", core:"https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1", lang:"https://cdn.jsdelivr.net/npm/@tesseract.js-data/kor@1.0.0/4.0.0_best_int"};
 let ocrWorkerP = null, ocrPct = null;
@@ -2128,33 +1959,6 @@ function lineName(text){
   for (let k = (fi < 0 ? toks.length : fi) - 1; k >= 0; k--) if (/^[가-힣]{2,4}$/.test(toks[k]) && !/근무지|성명|센터|둥지/.test(toks[k])) return toks[k];
   return "";
 }
-async function readImagesOCR(files){
-  if (reading) return;
-  reading = true;
-  const errs = [];
-  let w;
-  ocrPct = (st, pr) => { if (/load|init/i.test(st)) setUp("글자 인식 도구를 준비하는 중… " + Math.round(pr * 100) + "% (처음 한 번만 10~20초)"); };
-  try { setUp("글자 인식 도구를 준비하는 중… (처음 한 번만 10~20초)"); w = await loadOCR(); }
-  catch (e) { reading = false; ocrPct = null; setUp("글자 인식 도구를 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 올려 주세요.", true); return; }
-  for (let i = 0; i < files.length; i++) {
-    const tag = files.length > 1 ? "(" + (i + 1) + "/" + files.length + ") " : "";
-    ocrPct = (st, pr) => { if (/recogn/i.test(st)) setUp("그림 글자를 읽는 중… " + tag + Math.round(pr * 100) + "%"); };
-    try {
-      setUp("그림 글자를 읽는 중… " + tag);
-      const {c, band} = await ocrCanvas(files[i]);
-      const r0 = await w.recognize(c, {}, {blocks:true, text:true});
-      let sel = "";
-      if (band != null) (r0.data.blocks || []).forEach(b => (b.paragraphs || []).forEach(pp => (pp.lines || []).forEach(l => {
-        if (!sel && l.bbox && l.bbox.y0 <= band && band <= l.bbox.y1) sel = lineName(l.text);
-      })));
-      const rs = sheetResults(parseOCR(r0.data.text));
-      if (!rs.length) throw new Error("empty");
-      rs.forEach(r => { r.ocr = true; if (sel && r.days.length && !r.selected) r.selected = sel; addResult(r); });
-    } catch (e) { errs.push(files[i].name || "그림"); }
-  }
-  ocrPct = null; reading = false;
-  afterCapture(errs.map(n => n + "에서 근태 표를 찾지 못했습니다. 표가 잘리지 않게 캡처해서 다시 넣어 주세요."));
-}
 /* ---------- 요원별 캡처 넣기: 고른 요원 칸에 붙여 넣은 캡처를 그 요원 달력에 바로 넣음 ---------- */
 let pMsg = null, pPending = null;
 async function readCapture(file){
@@ -2217,297 +2021,19 @@ $("person").addEventListener("change", e => { if (e.target.id === "pfile") { con
 $("person").addEventListener("dragleave", e => { const z = e.target.closest && e.target.closest("#pzone"); if (z) z.classList.remove("over"); });
 $("person").addEventListener("drop", e => { const z = e.target.closest && e.target.closest("#pzone"); if (z) { e.preventDefault(); z.classList.remove("over"); readForPerson([...(e.dataTransfer && e.dataTransfer.files || [])]); } });
 
-/* ---------- 종이 일일 복무 상황부 스캔 읽기 (Claude판, AI) ----------
-   PDF는 pdf.js로 쪽마다 그림으로 바꾸고, 옆으로 누운 쪽은 세운 뒤, 위(날짜 칸)·아래(근무상황 표) 두 장으로 나눠 보냄 */
-const PDFJS = {js:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", worker:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"};
-let pdfP = null;
-function loadPDF(){
-  if (pdfP) return pdfP;
-  pdfP = new Promise((ok, no) => {
-    const go = () => {
-      const lib = window.pdfjsLib; if (!lib) return no(new Error("load"));
-      try { lib.GlobalWorkerOptions.workerPort = new Worker(URL.createObjectURL(new Blob(['importScripts("' + PDFJS.worker + '")'], {type:"text/javascript"}))); }
-      catch (e) { lib.GlobalWorkerOptions.workerSrc = PDFJS.worker; }
-      ok(lib);
-    };
-    if (window.pdfjsLib) return go();
-    const sc = document.createElement("script"); sc.src = PDFJS.js; sc.onload = go; sc.onerror = () => no(new Error("load")); document.head.append(sc);
-  }).catch(e => { pdfP = null; throw e; });
-  return pdfP;
-}
-function upright(c){
-  if (c.width >= c.height) return c;
-  const r = document.createElement("canvas"); r.width = c.height; r.height = c.width;
-  const x = r.getContext("2d"); x.translate(0, r.height); x.rotate(-Math.PI / 2); x.drawImage(c, 0, 0);
-  return r;
-}
-async function scanPages(file){
-  const out = [];
-  if (/pdf/i.test(file.type) || /\.pdf$/i.test(file.name || "")) {
-    const lib = await loadPDF();
-    const doc = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise;
-    for (let i = 1; i <= doc.numPages; i++) {
-      const pg = await doc.getPage(i), v0 = pg.getViewport({scale:1});
-      const vp = pg.getViewport({scale: 2600 / Math.max(v0.width, v0.height)});
-      const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
-      await pg.render({canvasContext: x, viewport: vp}).promise;
-      out.push(upright(c));
-    }
-  } else {
-    const url = URL.createObjectURL(file);
-    try {
-      const im = new Image(); im.src = url; await im.decode();
-      const k = Math.min(1, 2600 / Math.max(im.naturalWidth, im.naturalHeight));
-      const c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
-      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
-      out.push(upright(c));
-    } finally { URL.revokeObjectURL(url); }
-  }
-  return out;
-}
-const toBlob = c => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error("blob")), "image/jpeg", 0.9));
-async function scanImages(c, maxCount){
-  if (maxCount < 2) return [await toBlob(c)];
-  const part = (y0, y1) => { const h = Math.round(c.height * (y1 - y0)), r = document.createElement("canvas"); r.width = c.width; r.height = h; r.getContext("2d").drawImage(c, 0, Math.round(c.height * y0), c.width, h, 0, 0, c.width, h); return toBlob(r); };
-  return [await part(0, 0.62), await part(0.5, 1)];
-}
-const SCAN_PROMPT = [
-  "이 그림은 사회복무요원 '일일 복무 상황부' 종이 한 장을 스캔한 것이다. 두 장이면 첫 장은 위쪽(연월, 복무기관·복무분야·복무형태·근무지·성명·연락처, 날짜 1~31의 본인 칸과 확인자 칸), 둘째 장은 아래쪽(근무상황 표: 종별, 기간 또는 일시, 사유 또는 용무, 결재, 직무수행 태도)이다. 손글씨도 읽어라. 읽을 수 없으면 추측하지 말고 \"모름\"이나 빈 문자열로 둬라.",
-  "아래 형식의 JSON 하나만 답하라. 설명이나 ``` 표시는 쓰지 마라.",
-  '{"year":2026,"month":10,"name":"성명","phone":"연락처","org":"복무기관","field":"복무분야","type":"복무형태","place":"근무지","days":[{"day":1,"self":"서명","raw":"본인 칸 글자 그대로"}],"rows":[{"kind":"종별","period":"기간 또는 일시","reason":"사유 또는 용무","attitude":"직무수행 태도"}]}',
-  "self는 본인 칸을 보고 다음 중 하나로 적어라: 서명, 휴일, 연가, 병가, 특휴, 교육, 지각, 조퇴, 외출, 결근, 빈칸, 모름. 이름(서명)이나 도장만 있으면 서명. 연가·병가 같은 글자와 서명이 함께 있으면 그 글자(연가 등). 줄을 그어 지운 글자는 무시하고 고쳐 쓴 글자를 따른다. 확실하지 않으면 모름.",
-  "days는 그 달 1일부터 마지막 날까지 빠짐없이 적어라. rows는 글이 적힌 줄만 적어라. 결재란 서명과 주민번호는 적지 마라."
-].join("\n");
-const SELF_CODE = {서명:"출근", 휴일:"휴일", 연가:"연가", 병가:"병가", 특휴:"특휴", 특별휴가:"특휴", 교육:"교육", 지각:"지각", 조퇴:"조퇴", 외출:"외출", 결근:"결근"};
-function periodDays(text, m){
-  const re = /(?:(\d{4})\s*[.\-\/년]\s*)?(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/g, ds = []; let x;
-  while ((x = re.exec(String(text || "")))) if (+x[2] === m) ds.push(+x[3]);
-  return ds.length ? [ds[0], ds[ds.length - 1]] : null;
-}
-function scanTarget(name){
-  const hit = db.people.find(p => p.name === name) || nearName(name);
-  return hit ? hit.id : "new:" + (name || "");
-}
-function parseScan(text){
-  const s = String(text || ""), a = s.indexOf("{"), b = s.lastIndexOf("}");
-  if (a < 0 || b <= a) throw new Error("bad");
-  const o = JSON.parse(s.slice(a, b + 1));
-  const y = numOr(o.year), m = numOr(o.month);
-  if (!(y > 2000 && m >= 1 && m <= 12)) throw new Error("empty");
-  const ym = y + "-" + pad(m), N = dim(ym);
-  const rows = (Array.isArray(o.rows) ? o.rows : []).map(x => ({kind: String(x && x.kind || "").trim(), period: String(x && x.period || "").trim(), reason: String(x && x.reason || "").trim(), att: String(x && x.attitude || "").trim()}))
-    .filter(x => x.kind || x.period).map(x => { const code = mapKind(x.kind); const r = periodDays(x.period, m); return Object.assign(x, {code, s: r ? r[0] : 0, e: r ? r[1] : 0}); });
-  const days = {}, unclear = [];
-  const list = Array.isArray(o.days) ? o.days : [];
-  for (let d = 1; d <= N; d++) {
-    const it = list.find(z => z && numOr(z.day) === d), self = it ? String(it.self || "").replace(/\s/g, "") : "";
-    let c = SELF_CODE[self] || (self === "빈칸" && isHoli(ym, d) ? "휴일" : "확인");
-    if (c === "병가" && rows.some(r => r.code === "공병" && r.s && d >= r.s && d <= r.e)) c = "공병";
-    if (c === "확인") unclear.push(d);
-    days[d] = c;
-  }
-  const header = {name: String(o.name || "").trim(), phone: String(o.phone || "").trim(), org: String(o.org || "").trim(), field: String(o.field || "").trim(), type: String(o.type || "").trim(), place: String(o.place || "").trim()};
-  return {scan: {header, days, rows, unclear}, summary: [], days: [], ym, target: scanTarget(header.name)};
-}
-function scanBlock(r, i){
-  const sc = r.scan, c = {};
-  Object.values(sc.days).forEach(k => c[k] = (c[k] || 0) + 1);
-  const cnt = CODES.filter(([k]) => c[k]).map(([k, n]) => n + " " + c[k]).join(", ");
-  let h = '<div class="preview"><div class="row" style="justify-content:space-between"><strong>종이 스캔 ' + (results.length > 1 ? (i + 1) : "") + '</strong><span class="row"><span class="tag warn">손글씨 · 꼭 확인</span><span class="tag">' + r.ym.replace("-", "년 ") + '월</span></span></div>';
-  h += '<div class="row"><label class="row muted" style="gap:4px">성명 <input type="text" data-scn="' + i + '" value="' + esc(sc.header.name) + '" style="width:90px"></label><span class="muted">→</span><select data-target="' + i + '" style="width:auto">' +
-    db.people.map(p => '<option value="' + p.id + '"' + (r.target === p.id ? " selected" : "") + '>' + esc(p.name) + '</option>').join("") +
-    (r.target.startsWith("new:") ? '<option value="' + esc(r.target) + '" selected>새 요원' + (r.target.length > 4 ? ": " + esc(r.target.slice(4)) : "") + '</option>' : '<option value="new:' + esc(sc.header.name) + '">새 요원</option>') + '</select>' +
-    (sc.header.phone ? '<span class="muted">연락처 ' + esc(sc.header.phone) + '</span>' : "") + '</div>';
-  h += '<div class="muted">날짜: ' + esc(cnt) + '</div>';
-  if (sc.unclear.length) h += '<div><span class="tag warn">확인 필요</span> <span class="muted">' + sc.unclear.map(d => d + "일").join(", ") + ' (달력에 빨간 테두리로 표시)</span></div>';
-  if (sc.rows.length) h += '<div class="muted">근무상황: ' + sc.rows.map(x => esc([x.kind, x.period, x.reason, x.att].filter(Boolean).join(" "))).join(" / ") + '</div>';
-  return h + '</div>';
-}
-function applyScan(r){
-  const sc = r.scan, h = sc.header;
-  const p = r.target && !r.target.startsWith("new:") && person(r.target) ? person(r.target) : findOrAdd(r.target ? r.target.slice(4) : h.name, true);
-  if (!p.phone && h.phone) p.phone = h.phone;
-  ["org","field","type","place"].forEach(k => { if (!p[k] && h[k] && h[k] !== db.set[k]) p[k] = h[k]; });
-  const R = rec(r.ym, p.id, true);
-  R.days = keepEnd(R.days, Object.assign({}, sc.days)); R.src = "스캔";
-  /* 근무상황 표의 사유·태도를 같은 종별·같은 시작일 줄에 옮김 */
-  rowsOf(r.ym, p.id).forEach(row => {
-    const hit = sc.rows.find(x => x.code === row.code && x.s && x.s <= row.e && (x.e || x.s) >= row.s);
-    if (hit) R.notes[row.key] = Object.assign(R.notes[row.key] || {}, hit.reason ? {r: hit.reason} : {}, hit.att ? {a: hit.att} : {});
-  });
-  return p.id;
-}
-async function readScans(files){
-  if (!(sample && imgOK)) { setUp("종이 스캔 읽기는 Claude판에서만 됩니다.", true); return; }
-  if (reading) return;
-  reading = true; results = []; paintPreview();
-  let maxCount = 1; try { const l = await sample.limits(); maxCount = (l && l.images && l.images.maxCount) || 1; } catch (e) {}
-  const errs = [];
-  for (const f of files) {
-    let pages = [];
-    try { setUp("스캔 파일을 여는 중… " + (f.name || "")); pages = await scanPages(f); }
-    catch (e) { errs.push((f.name || "파일") + "을 열지 못했습니다"); continue; }
-    for (let i = 0; i < pages.length; i++) {
-      setUp("손글씨를 읽는 중… " + (pages.length > 1 ? (i + 1) + "/" + pages.length + "쪽 " : "") + "한 쪽에 30초~1분쯤 걸립니다.");
-      try {
-        const out = await sample(SCAN_PROMPT, {images: await scanImages(pages[i], maxCount), cache:false});
-        results.push(parseScan(out.text));
-      } catch (e) { errs.push((pages.length > 1 ? (i + 1) + "쪽: " : "") + errMsg(e)); if (e && (e.code === "not_granted" || e.code === "rate_limited")) break; }
-    }
-  }
-  reading = false;
-  paintPreview();
-  if (results.length) setUp(errs.length ? "일부를 읽지 못했습니다. " + errs[0] : "다 읽었습니다. 손글씨는 틀릴 수 있으니 종이와 맞춰 보고 ‘달력에 채우기’를 누르세요.", !!errs.length);
-  else setUp(errs[0] || "읽지 못했습니다.", true);
-}
-$("scanBtn").addEventListener("click", () => $("scanFile").click());
-$("scanFile").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) readScans(fs); });
-const drop = $("drop");
-drop.addEventListener("click", () => $("file").click());
-drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
-$("file").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; readFiles(fs); });
-["dragenter","dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
-["dragleave","drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", e => readFiles([...(e.dataTransfer && e.dataTransfer.files || [])]));
+/* 붙여넣기: 캡처 칸(#pzone)이나 요원별 근태 화면에서는 고른 요원의 캡처로 읽음. 다른 화면에서 붙인 캡처는 요원별 근태 화면으로 옮겨 읽음.
+   표·글자 붙여넣기는 읽지 않음('한꺼번에 넣기'는 2026-12-01 사용자 요청으로 뺌: 여러 요원 표·엑셀·여러 그림·Claude판 종이 스캔 읽기) */
 document.addEventListener("paste", e => {
-  const t = e.target, inBox = t && t.id === "pasteBox";
-  if (t && t.closest && t.closest("#pzone")) {
-    const fs = [...(e.clipboardData && e.clipboardData.items || [])].filter(it => it.kind === "file" && /^image\//.test(it.type)).map(it => it.getAsFile());
-    e.preventDefault();
-    if (fs.length) readForPerson(fs); else setPMsg(cur.pid, "붙여 넣은 것이 그림이 아닙니다. 포털 화면을 캡처(Win+Shift+S)한 뒤 Ctrl+V 해 주세요.", true);
-    return;
-  }
-  if (!inBox && t && t.closest && t.closest("input,textarea,select,[contenteditable]")) return;
-  const cd = e.clipboardData; if (!cd) return;
-  const items = [...(cd.items || [])].filter(it => it.kind === "file" && /^image\//.test(it.type));
-  const html = cd.getData("text/html") || "", text = cd.getData("text/plain") || "";
-  /* 요원별 근태 화면에서 그림을 붙여 넣으면 지금 고른 요원의 캡처로, 표·여러 요원은 '한꺼번에 넣기' 화면으로 */
-  if (/<table/i.test(html) || /\t/.test(text) || (inBox && text.trim())) { e.preventDefault(); if (curView() !== "up") showView("up"); readPasted(html, text); return; }
-  if (items.length) {
-    e.preventDefault();
-    if (curView() === "person" && person(cur.pid)) { readForPerson(items.map(it => it.getAsFile())); return; }
-    if (curView() !== "up") showView("up");
-    readImages(items.map(it => it.getAsFile()));
-  }
+  const t = e.target, inZone = !!(t && t.closest && t.closest("#pzone"));
+  if (!inZone && t && t.closest && t.closest("input,textarea,select,[contenteditable]")) return;
+  const fs = [...(e.clipboardData && e.clipboardData.items || [])].filter(it => it.kind === "file" && /^image\//.test(it.type)).map(it => it.getAsFile());
+  if (!fs.length) { if (inZone) { e.preventDefault(); setPMsg(cur.pid, "붙여 넣은 것이 그림이 아닙니다. 포털 화면을 캡처(Win+Shift+S)한 뒤 Ctrl+V 해 주세요.", true); } return; }
+  if (!person(cur.pid)) return;
+  e.preventDefault();
+  if (curView() !== "person") showView("person");
+  readForPerson(fs);
 });
-$("pasteBox").addEventListener("input", e => {
-  if (e.isComposing || !/^insertFrom/.test(e.inputType || "")) return; /* 손으로 치는 글자는 읽지 않음 */
-  const v = e.target.value; if (v.trim()) { e.target.value = ""; readPasted("", v); }
-});
-
-/* ---------- 포털 엑셀 읽기 (AI 없이) ----------
-   근태현황 화면과 같은 머리말을 찾음: 합계표(성명·출근일수·정상출근·연가·병가…)와 날짜별 목록(복무일자·근태구분, 성명 칸이 있으면 요원별로 나눔) */
-const XLSX_URL = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
-let xlsxP = null;
-function loadXLSX(){
-  if (window.XLSX) return Promise.resolve(window.XLSX);
-  if (!xlsxP) xlsxP = new Promise((ok, no) => {
-    const sc = document.createElement("script"); sc.src = XLSX_URL;
-    sc.onload = () => window.XLSX ? ok(window.XLSX) : no(new Error("load"));
-    sc.onerror = () => { xlsxP = null; no(new Error("load")); };
-    document.head.append(sc);
-  });
-  return xlsxP;
-}
-const hnorm = v => String(v == null ? "" : v).replace(/\s/g, "");
-const SUM_COLS = {"출근일수":"workdays","정상출근":"normal","야간출근":"night","연가":"annual","병가":"sick","병가(공무)":"sickDuty","공무상병가":"sickDuty","무단결근":"absent","특별휴가":"special"};
-function toISO(v){
-  if (v instanceof Date && !isNaN(v)) return v.getFullYear() + "-" + pad(v.getMonth()+1) + "-" + pad(v.getDate());
-  if (typeof v === "number" && v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); return d.getUTCFullYear() + "-" + pad(d.getUTCMonth()+1) + "-" + pad(d.getUTCDate()); }
-  const s = String(v == null ? "" : v).trim();
-  let m = s.match(/(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})/);
-  if (m) return m[1] + "-" + pad(+m[2]) + "-" + pad(+m[3]);
-  m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
-  if (m) return m[1] + "-" + m[2] + "-" + m[3];
-  return "";
-}
-function parseGrid(grid){
-  const out = {summary:[], daily:{}};
-  for (let i = 0; i < grid.length; i++) {
-    const hdr = (grid[i] || []).map(hnorm);
-    const dateC = hdr.findIndex(h => h === "복무일자" || h === "일자" || h === "근무일자" || h === "날짜");
-    const kindC = hdr.findIndex(h => h === "근태구분" || h === "근태" || h === "구분" || h === "근무상황");
-    const nameCs = hdr.map((h, k) => h === "성명" || h === "이름" ? k : -1).filter(k => k >= 0);
-    const sumCs = {}; hdr.forEach((h, k) => { if (SUM_COLS[h] && !(SUM_COLS[h] in sumCs)) sumCs[SUM_COLS[h]] = k; });
-    const isSum = nameCs.length && Object.keys(sumCs).length >= 3;
-    const isDay = dateC >= 0 && kindC >= 0;
-    if (!isSum && !isDay) continue;
-    if (isSum) {
-      const nc = nameCs.find(k => k < Math.min(...Object.values(sumCs))) ?? nameCs[0];
-      for (let j = i + 1; j < grid.length; j++) {
-        const row = grid[j] || [], nm = String(row[nc] == null ? "" : row[nc]).trim();
-        if (!nm) break;
-        if (/합계|소계|계$/.test(nm)) continue;
-        const o = {name:nm}; Object.keys(SUM_COLS).forEach(h => { const k = SUM_COLS[h]; if (!(k in o)) o[k] = k in sumCs ? numOr(row[sumCs[k]]) : 0; });
-        out.summary.push(o);
-      }
-    }
-    if (isDay) {
-      /* 날짜 칸 가까이(3칸 안)에 있는 성명 칸만 날짜별 목록의 주인으로 봄. 옆에 붙은 합계표의 성명 칸은 쓰지 않음 */
-      const near = nameCs.filter(k => Math.abs(k - dateC) <= 3);
-      const ncDay = near.length ? near.reduce((b, k) => Math.abs(k - dateC) < Math.abs(b - dateC) ? k : b) : -1;
-      for (let j = i + 1; j < grid.length; j++) {
-        const row = grid[j] || [], iso = toISO(row[dateC]);
-        if (!iso) { if (String(row[dateC] == null ? "" : row[dateC]).trim() === "") { if (j + 1 < grid.length && toISO((grid[j+1] || [])[dateC])) continue; break; } continue; }
-        const nm = ncDay >= 0 ? String(row[ncDay] == null ? "" : row[ncDay]).trim() : "";
-        (out.daily[nm] = out.daily[nm] || []).push({date:iso, kind:String(row[kindC] == null ? "" : row[kindC]).trim()});
-      }
-    }
-  }
-  return out;
-}
-/* 머리말 없이 줄만 복사한 경우: 날짜+근태 글자가 있는 줄은 날짜별 목록, 성명+숫자 8칸 이상인 줄은 합계표(화면 순서: 출근일수·정상출근·야간출근·연가·병가·병가(공무)·무단결근·특별휴가) */
-function parseLoose(grid){
-  const out = {summary:[], daily:{"":[]}};
-  const KEYS = ["workdays","normal","night","annual","sick","sickDuty","absent","special"];
-  grid.forEach(row => {
-    const cells = (row || []).map(v => String(v == null ? "" : v).trim());
-    const di = cells.findIndex(c => toISO(c));
-    if (di >= 0) {
-      const k = cells.slice(di + 1).find(c => c && mapKind(c) !== "확인" && !/^[월화수목금토일]$/.test(c));
-      if (k) { out.daily[""].push({date: toISO(cells[di]), kind: k}); return; }
-    }
-    /* 성명 = 첫 숫자 칸 바로 앞쪽의 한글 칸 (그 앞의 근무지는 건너뜀) */
-    const fi = cells.findIndex(c => /^\d+$/.test(c));
-    let ni = -1; for (let k = (fi < 0 ? cells.length : fi) - 1; k >= 0; k--) if (/^[가-힣]{2,5}$/.test(cells[k]) && !/근무지|성명|합계/.test(cells[k])) { ni = k; break; }
-    if (ni < 0) return;
-    const nums = cells.slice(ni + 1).filter(c => /^\d+$/.test(c));
-    if (nums.length < 8) return;
-    const last = nums.slice(-8).map(Number), o = {name: cells[ni]};
-    KEYS.forEach((k, i) => o[k] = last[i]);
-    out.summary.push(o);
-  });
-  if (!out.daily[""].length) delete out.daily[""];
-  return out;
-}
-function gridsFrom(html, text){
-  const grids = [];
-  if (/<table/i.test(html)) {
-    try {
-      const doc = new DOMParser().parseFromString(html, "text/html");
-      doc.querySelectorAll("table").forEach(t => {
-        const g = [...t.querySelectorAll("tr")].filter(tr => tr.closest("table") === t)
-          .map(tr => [...tr.children].filter(c => /^T[DH]$/.test(c.tagName)).flatMap(c => [c.textContent.replace(/\s+/g, " ").trim()].concat(Array(Math.max(0, (+c.colSpan || 1) - 1)).fill(""))));
-        if (g.length) grids.push(g);
-      });
-    } catch (e) {}
-  }
-  if (!grids.length && text.trim()) grids.push(text.split(/\r?\n/).map(l => l.split(/\t| {2,}/)));
-  return grids;
-}
-function readPasted(html, text){
-  if (reading) return;
-  const merged = {summary:[], daily:{}};
-  const add = p => { merged.summary.push(...p.summary); Object.keys(p.daily).forEach(n => { (merged.daily[n] = merged.daily[n] || []).push(...p.daily[n]); }); };
-  gridsFrom(html, text).forEach(g => { const p = parseGrid(g); if (p.summary.length || Object.keys(p.daily).length) add(p); else add(parseLoose(g)); });
-  const rs = sheetResults(merged);
-  if (!rs.length) { setUp("붙여 넣은 내용에서 근태 표를 찾지 못했습니다. 포털 근태현황의 표 부분을 끌어 선택해 다시 복사해 주세요.", true); return; }
-  rs.forEach(r => addResult(r));
-  results.forEach(r => { if (r.days.length && r.target.startsWith("new:") && r.target.length <= 4) r.target = matchTarget(r); });
-  paintPreview();
-  setUp("읽었습니다. 다른 요원 표도 이어서 붙여 넣을 수 있습니다. 다 넣었으면 ‘달력에 채우기’를 누르세요.");
-}
+/* 글자 인식 결과(합계표·날짜 목록)를 요원별 결과로 나눔 */
 function sheetResults(parsed){
   const list = [], ymOf = days => { const c = {}; days.forEach(x => { const k = x.date.slice(0, 7); c[k] = (c[k] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a])[0] || ""; };
   const names = Object.keys(parsed.daily);
@@ -2520,35 +2046,6 @@ function sheetResults(parsed){
   if (list.length && !list[0].ym && sumYm) list[0].ym = sumYm;
   return list;
 }
-async function readSheets(files){
-  if (reading) return;
-  reading = true; results = []; paintPreview();
-  setUp("엑셀 파일을 읽는 중…");
-  const errs = [];
-  let X;
-  try { X = await loadXLSX(); }
-  catch (e) { reading = false; setUp("엑셀을 읽는 도구를 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 올려 주세요.", true); return; }
-  for (const f of files) {
-    try {
-      const wb = X.read(new Uint8Array(await f.arrayBuffer()), {type:"array", cellDates:true});
-      const merged = {summary:[], daily:{}};
-      wb.SheetNames.forEach(sn => {
-        const g = X.utils.sheet_to_json(wb.Sheets[sn], {header:1, raw:true, defval:""});
-        const p = parseGrid(g);
-        merged.summary.push(...p.summary);
-        Object.keys(p.daily).forEach(n => { (merged.daily[n] = merged.daily[n] || []).push(...p.daily[n]); });
-      });
-      const rs = sheetResults(merged);
-      if (!rs.length) throw new Error("empty");
-      rs.forEach(r => addResult(r));
-    } catch (e) { errs.push(f.name); }
-  }
-  reading = false;
-  paintPreview();
-  if (results.length) setUp(errs.length ? errs.join(", ") + "에서 근태 표를 찾지 못했습니다." : "다 읽었습니다. 맞는지 보고 ‘달력에 채우기’를 누르세요.", !!errs.length);
-  else setUp("파일에서 근태 표를 찾지 못했습니다. 포털 근태현황에서 받은 엑셀인지 확인해 주세요. 맞는데도 안 되면 그 파일을 알려 주세요.", true);
-}
-
 /* ---------- 바탕화면에서 열기 ----------
    웹사이트판: 엣지·크롬의 앱 설치(바탕화면 아이콘, 주소창 없는 창, 기록·새 기능 그대로) 또는 이 파일 내려받기.
    바로가기 파일(.url)은 윈도우가 열 때마다 보안 경고를 띄워 만들지 않음 */
