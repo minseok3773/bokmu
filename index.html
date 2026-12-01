@@ -241,10 +241,9 @@ details[open] > summary{margin-bottom:10px}
   <h1 class="brand">복무요원 복무상황부</h1>
   <div class="grp">기록</div>
   <button type="button" data-view="person">요원별 근태</button>
-  <button type="button" data-view="cal">복무 달력</button>
+  <button type="button" data-view="cal">복무 달력·보수명세서</button>
   <div class="grp">작성</div>
   <button type="button" data-view="obs">일일 관찰일지</button>
-  <button type="button" data-view="pay">보수명세서</button>
   <button type="button" data-view="sv">실태조사서</button>
   <div class="grp">관리</div>
   <button type="button" data-view="set">기본값·백업·바탕화면</button>
@@ -282,6 +281,13 @@ details[open] > summary{margin-bottom:10px}
     <div class="scroll"><table class="t" id="calSum"></table></div>
   </section>
 
+  <section class="panel" id="payPanel" data-view="cal" hidden>
+    <div class="band"><h2 id="allTitle">보수명세서 근무상황</h2>
+      <div class="row"><button id="copyAll" type="button" class="sm">숫자 모두 복사</button><button id="printAll" type="button" class="sm pri">전체 복무상황부 파일</button></div></div>
+    <div class="scroll"><table class="t" id="allTable"></table></div>
+    <div class="status" id="allStatus"></div>
+  </section>
+
   <section class="panel" id="obsPanel" data-view="obs" hidden>
     <div class="band"><h2>사회복무요원 일일 관찰일지</h2>
       <div class="row">
@@ -307,13 +313,6 @@ details[open] > summary{margin-bottom:10px}
     </div>
     <div class="status" id="obsStatus"></div>
     <details id="obsPrevBox"><summary>인쇄 모양 미리보기</summary><div id="obsFrameWrap"><iframe id="obsFrame" title="관찰일지 인쇄 모양"></iframe></div></details>
-  </section>
-
-  <section class="panel" data-view="pay" hidden>
-    <div class="band"><h2 id="allTitle">보수명세서 근무상황</h2>
-      <div class="row"><button id="copyAll" type="button" class="sm">숫자 모두 복사</button><button id="printAll" type="button" class="sm pri">전체 복무상황부 파일</button></div></div>
-    <div class="scroll"><table class="t" id="allTable"></table></div>
-    <div class="status" id="allStatus"></div>
   </section>
 
   <section class="panel" id="svBox" data-view="sv" hidden>
@@ -573,12 +572,15 @@ function portalCheck(ym, pid){
 
 /* ---------- 왼쪽 메뉴 (2026-11-30 사용자 요청 "복무달력, 실태조사서 같은 항목들이 밑으로 쭉 나열되게 하지 말고 스크린샷처럼 왼쪽 옆으로 나열되게") ----------
    메뉴를 누르면 그 칸만 오른쪽에 보임. 고른 화면은 db.ui.view에 기억하고, 주소 끝(#cal 등)으로도 열 수 있음 */
-const VIEWS = ["person","cal","obs","pay","sv","set"];
-const YM_VIEWS = new Set(["person","cal","pay"]);   /* 맨 위 '복무 연월'을 쓰는 화면 */
-function curView(){ return VIEWS.includes(db.ui.view) ? db.ui.view : "person"; }
+const VIEWS = ["person","cal","obs","sv","set"];
+/* 복무 달력과 보수명세서는 한 화면(2026-12-01 사용자 요청 "복무달력이랑 보수명세서는 한 화면에 같이 보이게"). 예전에 기억한 화면·주소(#pay, #up)는 옮겨 줌 */
+const VIEW_ALIAS = {pay: "cal", up: "person"};
+const viewOf = v => VIEWS.includes(v) ? v : (VIEW_ALIAS[v] || "");
+const YM_VIEWS = new Set(["person","cal"]);   /* 맨 위 '복무 연월'을 쓰는 화면 */
+function curView(){ return viewOf(db.ui.view) || "person"; }
 function paintTop(){ const v = curView(); $("ymRow").hidden = !YM_VIEWS.has(v); $("topBar").hidden = $("ymRow").hidden && $("deskBtn").hidden; }
 function showView(v, keepScroll){
-  if (!VIEWS.includes(v)) v = "person";
+  v = viewOf(v) || "person";
   db.ui.view = v; save();
   document.querySelectorAll(".wrap > [data-view]").forEach(sec => { sec.hidden = sec.dataset.view !== v; });
   document.querySelectorAll("#side button[data-view]").forEach(b => { const on = b.dataset.view === v; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
@@ -595,7 +597,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button[data-view]"); if (b) { showView(b.dataset.view); return; }
   const g = e.target.closest("[data-goobs]"); if (g) { obsIso = g.dataset.goobs; paintObs(); $("obsStatus").textContent = ""; showView("obs"); }
 });
-addEventListener("hashchange", () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== curView()) showView(v); });
+addEventListener("hashchange", () => { const raw = location.hash.slice(1), v = viewOf(raw); if (v && (v !== curView() || raw !== v)) showView(v, v === curView()); });
 
 /* ---------- 화면 ---------- */
 function paintChips(){
@@ -2102,7 +2104,7 @@ paintDesk();
 migrateObs();
 paintSet();
 paint();
-showView(VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : curView(), true);
+showView(viewOf(location.hash.slice(1)) || curView(), true);
 </script>
 </body>
 </html>
