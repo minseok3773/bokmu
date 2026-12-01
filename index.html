@@ -1130,6 +1130,9 @@ function obsDefault(p, iso){
 const twoOf = v => { const a = String(v == null ? "" : v).split("\n"); return [a[0] || "", a.slice(1).join(" ").trim()]; };
 const twoJoin = (a, b) => { a = String(a || "").trim(); b = String(b || "").trim(); return b ? a + "\n" + b : a; };
 const twoLines = v => String(v == null ? "" : v).split("\n").map(x => x.trim()).filter(Boolean);
+/* 연가·병가·공가·특휴·교육(그리고 결근·휴일)인 날은 배치부서·근무내용이 한 칸(2026-12-01 사용자 요청 "연가, 병가, 공가, 특휴, 교육은 한 칸만 해서 하나만 입력되고 그렇지 않은 건 두 칸씩") */
+const obsSingle = r => !!(r.lock || r.code === "휴일");
+const obsLines = (r, k) => obsSingle(r) ? twoLines(r[k]).slice(0, 1) : twoLines(r[k]);
 function obsLeaveCode(v){
   const t = (twoLines(v)[0] || "").replace(/\s/g, "");
   if (!t) return null;
@@ -1212,10 +1215,10 @@ function paintObs(){
     html += '<tr data-pid="' + p.id + '"' + (r.skip ? ' class="off"' : "") + '>' +
       '<td class="c">' + (r.skip ? "" : ++n) + '</td>' +
       '<td class="nm">' + esc(p.name) + tag + '</td>' +
-      obsTwoCell("dept", r.dept, "배치부서") +
+      obsTwoCell("dept", r.dept, "배치부서", obsSingle(r)) +
       '<td><input type="text" data-o="tin" inputmode="numeric" value="' + esc(r.tin) + '" placeholder="00:00" aria-label="출근 시간"' + (r.lock ? LOCK_ATTR : "") + '></td>' +
       '<td><input type="text" data-o="tout" inputmode="numeric" value="' + esc(r.tout) + '" placeholder="00:00" aria-label="퇴근 시간"' + (r.lock ? LOCK_ATTR : "") + '></td>' +
-      obsTwoCell("work", r.work, "근무내용") +
+      obsTwoCell("work", r.work, "근무내용", obsSingle(r)) +
       '<td><textarea data-o="note" rows="2" aria-label="특이사항 및 관찰내용">' + esc(r.note) + '</textarea></td>' +
       '<td class="sk"><input type="checkbox" data-o="skip"' + (r.skip ? "" : " checked") + ' aria-label="' + esc(p.name) + ' 인쇄에 넣기" style="width:auto"></td></tr>';
   });
@@ -1224,16 +1227,16 @@ function paintObs(){
 }
 /* 칸을 고치면 기본값과 다를 때만 저장. 배치부서·근무내용은 요원 기본값이 비어 있으면 기본값으로도 기억 */
 /* 배치부서·근무내용 칸: 위 칸(평소)과 아래 칸(두 번째 층, 비워 두면 한 줄) */
-function obsTwoCell(k, v, label){
+function obsTwoCell(k, v, label, single){
   const [a, b] = twoOf(v);
   /* 칸보다 긴 글은 마우스를 올리면 전체가 보이게(title) */
   return '<td class="two"><input type="text" data-o="' + k + '" data-slot="0" value="' + esc(a) + '" title="' + esc(a) + '" aria-label="' + label + '"' + COMBO_ATTR(k) + '>' +
-    '<input type="text" data-o="' + k + '" data-slot="1" value="' + esc(b) + '" title="' + esc(b) + '" aria-label="' + label + ' 두 번째"' + COMBO_ATTR(k, "+ 두 번째") + '></td>';
+    '<input type="text" data-o="' + k + '" data-slot="1" value="' + esc(b) + '" title="' + esc(b) + '" aria-label="' + label + ' 두 번째"' + COMBO_ATTR(k, "+ 두 번째") + (single ? " hidden" : "") + '></td>';
 }
 /* 한 칸의 값: 두 칸이면 줄바꿈으로 이음 */
 function obsCellVal(tr, k){
   const ins = tr.querySelectorAll('input[data-o="' + k + '"]');
-  return ins.length > 1 ? twoJoin(ins[0].value, ins[1].value) : (ins[0] ? ins[0].value : "");
+  return ins.length > 1 && !ins[1].hidden ? twoJoin(ins[0].value, ins[1].value) : (ins[0] ? ins[0].value.trim() : "");
 }
 function obsSet(pid, k, v){
   const p = person(pid); if (!p) return;
@@ -1257,7 +1260,7 @@ $("obsTable").addEventListener("input", e => {
   const two = t.dataset.o === "work" || t.dataset.o === "dept";
   if (two) t.title = t.value;
   obsSet(tr.dataset.pid, t.dataset.o, two ? obsCellVal(tr, t.dataset.o) : t.value);
-  if (two) obsRefreshTimes(tr);
+  if (two && obsRefreshTimes(tr)) ["dept", "work"].forEach(k => obsSet(tr.dataset.pid, k, obsCellVal(tr, k)));
 });
 const LOCK_ATTR = ' readonly title="휴가인 날은 출근·퇴근을 ‘-’로 둡니다"';
 /* 근무내용·배치부서를 고치면 그 줄의 시간 칸만 바로 바꿈(표 전체를 다시 그리지 않아 쓰던 칸이 그대로) */
@@ -1269,6 +1272,10 @@ function obsRefreshTimes(tr){
     el.value = r[k]; el.readOnly = r.lock;
     if (r.lock) el.title = "휴가인 날은 출근·퇴근을 ‘-’로 둡니다"; else el.removeAttribute("title");
   });
+  /* 휴가인 날은 배치부서·근무내용 아래 칸을 숨김. 바뀌었으면 true(값을 다시 저장하게) */
+  let changed = false;
+  tr.querySelectorAll('input[data-slot="1"]').forEach(el => { const h = obsSingle(r); if (el.hidden !== h) { el.hidden = h; changed = true; } });
+  return changed;
 }
 /* 관찰일지에 휴가 이름을 적었는데 달력과 다르면 달력에도 넣을지 묻는 단추 */
 function obsCalHint(p, v){
@@ -1364,7 +1371,7 @@ function obsSheet(iso){
     '<table class="main"><colgroup>' + W.map(x => '<col style="width:' + x + '%">').join("") + '</colgroup>' +
       '<tr class="hd"><td class="g" rowspan="2">순번</td><td class="g" rowspan="2">성명</td><td class="g" rowspan="2">배치부서</td><td class="g" colspan="2">근무시간</td><td class="g" rowspan="2">근무내용</td><td class="g" rowspan="2">특이사항 및 관찰내용<br>(태도, 컨디션, 건강, 안전 등)</td><td class="g" rowspan="2">작성자(인)</td></tr>' +
       '<tr class="hd"><td class="g">출근</td><td class="g">퇴근</td></tr>' +
-      rows.map(([p, r], i) => '<tr class="bd" style="height:' + rowH.toFixed(2) + 'mm"><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td>' + twoLines(r.dept).map(esc).join("<br>") + '</td><td>' + esc(r.tin) + '</td><td>' + esc(r.tout) + '</td><td>' + twoLines(r.work).map(esc).join("<br>") + '</td><td class="nt">' + esc(r.note) + '</td><td></td></tr>').join("") +
+      rows.map(([p, r], i) => '<tr class="bd" style="height:' + rowH.toFixed(2) + 'mm"><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td>' + obsLines(r, "dept").map(esc).join("<br>") + '</td><td>' + esc(r.tin) + '</td><td>' + esc(r.tout) + '</td><td>' + obsLines(r, "work").map(esc).join("<br>") + '</td><td class="nt">' + esc(r.note) + '</td><td></td></tr>').join("") +
     '</table>' +
     '<p class="foot">' + OBS_FOOT + '</p>' +
   '</section>';
@@ -1420,7 +1427,7 @@ function hwpxPage(iso, i, T, idBase){
   const cellP = (j, lines) => (lines.length ? lines : [""]).map(line => fill(T.cells[j].p, {RUN: line ? "<hp:t>" + xesc(line) + "</hp:t>" : ""})).join("");
   const body = rows.map(([p, r], k) => {
     const note = String(r.note || "").split(/\r?\n/).map(l => l.replace(/^\s*[-–·•]\s*/, "").trim()).filter(Boolean);
-    const vals = [[String(k + 1)], [p.name], twoLines(r.dept), [r.tin], [r.tout], twoLines(r.work), note, [""]];
+    const vals = [[String(k + 1)], [p.name], obsLines(r, "dept"), [r.tin], [r.tout], obsLines(r, "work"), note, [""]];
     return "<hp:tr>" + T.cells.map((c, j) => fill(c.tc, {R: String(3 + k), H: String(hs[k]), PS: (j === 6 && !note.length) ? fill(T.cells[7].p, {RUN: ""}) : cellP(j, vals[j].filter(v => v !== "" && v != null))})).join("") + "</hp:tr>";
   }).join("");
   const tbl = fill(T.tblOpen, {TID1: String(idBase + 2 * i + 1), Z1: String(2 * i + 1), ROWCNT: String(3 + rows.length), TBLH: String(T.headH + hs.reduce((a, c) => a + c, 0))}) +
@@ -1433,7 +1440,7 @@ function hwpxPreview(isos){
   isos.slice(0, 2).forEach(iso => {
     const [, m, d] = iso.split("-").map(Number), h = obsHead(iso);
     lines.push("<결 재><담당자><사무국장><원장><><><>", "", "사회복무요원 일일 관찰일지", "", "<기관명><" + h.org + "><작성일><" + m + "/" + d + "><작성자><" + h.writer + ">");
-    obsPeople(iso).map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip).forEach(([p, r], k) => lines.push("<" + (k + 1) + "><" + p.name + "><" + twoLines(r.dept).join(", ") + "><" + r.tin + "><" + r.tout + "><" + twoLines(r.work).join(", ") + "><" + String(r.note || "").replace(/^\s*-\s*/, "").replace(/\s*\r?\n\s*-?\s*/g, " ") + "><>"));
+    obsPeople(iso).map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip).forEach(([p, r], k) => lines.push("<" + (k + 1) + "><" + p.name + "><" + obsLines(r, "dept").join(", ") + "><" + r.tin + "><" + r.tout + "><" + obsLines(r, "work").join(", ") + "><" + String(r.note || "").replace(/^\s*-\s*/, "").replace(/\s*\r?\n\s*-?\s*/g, " ") + "><>"));
     lines.push("", OBS_FOOT, "");
   });
   return lines.join("\r\n").slice(0, 2000);
