@@ -220,6 +220,7 @@ table.obs td.sk{text-align:center}
 /* 배치부서 고르는 목록 */
 input[data-combo],table.obs input[data-combo]{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a94a6' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;background-size:10px 6px;padding-right:20px}
 table.obs input[data-combo]{padding-right:18px}
+table.obs input[data-combo="work"]{font-size:13px;padding-left:4px}
 .combo{position:fixed;z-index:60;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.18);padding:4px;max-height:240px;overflow:auto;font-size:14px}
 .combo div{padding:7px 12px;border-radius:6px;cursor:pointer;white-space:nowrap}
 .combo div.cur{font-weight:700}
@@ -374,6 +375,7 @@ details[open] > summary{margin-bottom:10px}
     <div class="row">
       <label class="f">관찰일지 작성자 (기본값)<input type="text" id="s_writer"></label>
       <label class="f">배치부서 목록 (쉼표로 구분)<input type="text" id="s_depts"></label>
+      <label class="f" style="flex:2 1 260px">근무내용 목록 (쉼표로 구분)<input type="text" id="s_works"></label>
       <label class="f">관찰일지 결재란 (쉼표로 구분)<input type="text" id="s_obsSign"></label>
     </div>
     <div class="row">
@@ -448,7 +450,7 @@ const SV_DEF = {date:"", addr:"", tel:"", fax:"", mgr:"", rank:"", email:"", mob
 /* 한글을 치는 도중에 남은 조각: 자음·모음 낱자(ㄱ~ㅣ)만 있거나 한 글자뿐인 값 */
 function isJamoJunk(v){ const t = String(v || "").trim(); return !!t && (/^[\u1100-\u11FF\u3131-\u318E]+$/.test(t) || t.length === 1); }
 function blank(){
-  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,depts:"1층,2층,3층",obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, survey:Object.assign({}, SV_DEF), ui:{}};
+  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,depts:"1층,2층,3층",works:"1층 사무업무지원,2층 세탁업무 지원,3층 프로그램 보조",obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, survey:Object.assign({}, SV_DEF), ui:{}};
 }
 function norm(d){
   const b = blank();
@@ -662,7 +664,7 @@ function paintPerson(){
     '</div>' +
     '<div class="row"><span class="muted" style="font-size:12px;flex:0 0 auto">관찰일지 기본값</span>' +
       '<label class="f">배치부서<input type="text" id="p_dept" value="' + esc(p.dept || "") + '"' + COMBO_ATTR() + '></label>' +
-      '<label class="f" style="flex:2 1 200px">근무내용<input type="text" id="p_work" value="' + esc(p.work || "") + '" placeholder="예: 1층 사무업무 지원"></label>' +
+      '<label class="f" style="flex:2 1 200px">근무내용<input type="text" id="p_work" value="' + esc(p.work || "") + '"' + COMBO_ATTR("work") + '></label>' +
       '<label class="f" style="flex:0 1 120px">평소 출근<input type="text" id="p_tin" inputmode="numeric" value="' + esc(p.tin || "") + '" placeholder="비워 두기"></label>' +
       '<label class="f" style="flex:0 1 120px">평소 퇴근<input type="text" id="p_tout" inputmode="numeric" value="' + esc(p.tout || "") + '" placeholder="예: 18:00"></label>' +
     '</div>' +
@@ -703,7 +705,7 @@ function paintSet(){
   const s = db.set;
   $("s_org").value = s.org; $("s_field").value = s.field; $("s_type").value = s.type; $("s_place").value = s.place;
   $("s_sign").value = s.sign; $("s_att").value = s.att; $("s_reason").value = s.reason; $("s_sp").checked = !!s.sp; $("s_join").checked = !!s.join;
-  $("s_writer").value = s.writer || ""; $("s_obsSign").value = s.obsSign || ""; $("s_depts").value = s.depts || "";
+  $("s_writer").value = s.writer || ""; $("s_obsSign").value = s.obsSign || ""; $("s_depts").value = s.depts || ""; $("s_works").value = s.works || "";
   $("s_obsSick").value = s.obsSick || ""; $("s_obsDuty").value = s.obsDuty || "";
 }
 
@@ -910,7 +912,7 @@ $("printAll").addEventListener("click", () => saveForms(monthPeople(cur.ym), $("
 /* 기본값 */
 [["s_org","org"],["s_field","field"],["s_type","type"],["s_place","place"],["s_sign","sign"],["s_att","att"],["s_reason","reason"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintPerson(); if (k === "org") paintObs(); if (k === "org" || k === "field") svPaint(); }));
 $("s_sp").addEventListener("change", e => { db.set.sp = e.target.checked; paint(); });
-$("s_depts").addEventListener("input", e => { db.set.depts = e.target.value; save(); paintPerson(); paintObs(); });
+[["s_depts","depts"],["s_works","works"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintPerson(); paintObs(); }));
 [["s_writer","writer"],["s_obsSign","obsSign"],["s_obsSick","obsSick"],["s_obsDuty","obsDuty"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintObs(); svPaint(); }));
 $("s_join").addEventListener("change", e => { db.set.join = e.target.checked; paint(); });
 
@@ -1004,14 +1006,16 @@ async function saveForms(list, statusEl){
   await saveFile(name, formsDoc(list, cur.ym), "text/html", statusEl);
 }
 
-/* ---------- 배치부서 고르기 (2026-12-01 사용자 요청 "배치부서에 1층, 2층, 3층으로 필터 입력해서 선택할 수 있게") ----------
+/* ---------- 배치부서·근무내용 고르기 (2026-12-01 사용자 요청 "배치부서에 1층, 2층, 3층으로 필터 입력해서 선택할 수 있게") ----------
    칸을 누르면 목록(설정 '배치부서 목록', 기본 1층·2층·3층)이 모두 펼쳐지고, 글자를 치면 맞는 것만 남음. ↑↓·Enter·Esc, 마우스로 고름.
    목록에 없는 글자(연가 등)도 그대로 적을 수 있음. 고르면 input·change를 내 원래 저장 코드가 그대로 저장함 */
-const deptList = () => splitList(db.set.depts);
-const COMBO_ATTR = () => ' data-combo="dept" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="comboList" placeholder="' + esc(deptList().join("·") || "직접 입력") + '"';
+/* 근무내용도 같은 방식(2026-12-01 사용자 요청 "근무내용은 1층 사무업무지원, 2층 세탁업무 지원, 3층 프로그램 보조 이것도 필터를 넣어서 선택할 수 있게") */
+const COMBO_LISTS = {dept: () => splitList(db.set.depts), work: () => splitList(db.set.works)};
+const comboList = input => (COMBO_LISTS[input.dataset.combo] || (() => []))();
+const COMBO_ATTR = (kind = "dept") => { const l = COMBO_LISTS[kind](); return ' data-combo="' + kind + '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="comboList" placeholder="' + esc(kind === "dept" ? (l.join("·") || "직접 입력") : (l.length ? "눌러서 고르기" : "직접 입력")) + '"'; };
 let comboEl = null, comboFor = null, comboIdx = -1;
 function comboShow(input, filter){
-  const all = deptList(), v = filter ? input.value.trim().toLowerCase() : "";
+  const all = comboList(input), v = filter ? input.value.trim().toLowerCase() : "";
   const opts = v ? all.filter(o => o.toLowerCase().includes(v)) : all;
   if (!comboEl) {
     comboEl = document.createElement("div"); comboEl.className = "combo"; comboEl.id = "comboList"; comboEl.setAttribute("role", "listbox"); comboEl.hidden = true;
@@ -1023,11 +1027,14 @@ function comboShow(input, filter){
   if (comboFor && comboFor !== input) comboFor.setAttribute("aria-expanded", "false");
   comboFor = input; if (comboIdx >= opts.length) comboIdx = opts.length - 1;
   comboEl.innerHTML = opts.map((o, i) => '<div role="option" data-v="' + esc(o) + '"' + (i === comboIdx ? ' class="on" aria-selected="true"' : (o === input.value.trim() ? ' class="cur"' : '')) + '>' + esc(o) + '</div>').join("");
-  const r = input.getBoundingClientRect();
-  comboEl.style.left = Math.round(Math.min(r.left, innerWidth - 160)) + "px";
+  comboEl.style.minWidth = Math.round(Math.max(input.getBoundingClientRect().width, 120)) + "px";
+  comboEl.hidden = false; comboPlace(input); input.setAttribute("aria-expanded", "true");
+}
+/* 칸 바로 아래에, 화면 오른쪽을 넘지 않게(긴 근무내용도) */
+function comboPlace(input){
+  const r = input.getBoundingClientRect(), w = comboEl.offsetWidth;
+  comboEl.style.left = Math.round(Math.max(8, Math.min(r.left, innerWidth - w - 8))) + "px";
   comboEl.style.top = Math.round(r.bottom + 2) + "px";
-  comboEl.style.minWidth = Math.round(Math.max(r.width, 120)) + "px";
-  comboEl.hidden = false; input.setAttribute("aria-expanded", "true");
 }
 function comboHide(){ if (comboEl) comboEl.hidden = true; if (comboFor) comboFor.setAttribute("aria-expanded", "false"); comboFor = null; comboIdx = -1; }
 function comboPick(v){
@@ -1035,7 +1042,7 @@ function comboPick(v){
   el.value = v;
   el.dispatchEvent(new Event("input", {bubbles: true})); el.dispatchEvent(new Event("change", {bubbles: true}));
 }
-const isCombo = t => !!(t && t.matches && t.matches('input[data-combo="dept"]'));
+const isCombo = t => !!(t && t.matches && t.matches('input[data-combo]'));
 document.addEventListener("focusin", e => { if (isCombo(e.target)) { comboIdx = -1; comboShow(e.target, false); } });
 document.addEventListener("click", e => { if (isCombo(e.target) && comboFor !== e.target) { comboIdx = -1; comboShow(e.target, false); } });
 document.addEventListener("input", e => { if (isCombo(e.target) && e.isTrusted) { comboIdx = -1; comboShow(e.target, true); } });
@@ -1046,13 +1053,13 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     if (!open) { comboIdx = 0; comboShow(e.target, false); return; }
-    comboIdx = (comboIdx + (e.key === "ArrowDown" ? 1 : -1) + n) % n; comboShow(e.target, comboEl.children.length < deptList().length);
+    comboIdx = (comboIdx + (e.key === "ArrowDown" ? 1 : -1) + n) % n; comboShow(e.target, comboEl.children.length < comboList(e.target).length);
   }
   else if (e.key === "Enter" && open && n) { e.preventDefault(); comboPick(comboEl.children[Math.max(0, comboIdx)].dataset.v); }
   else if (e.key === "Escape" && open) { e.preventDefault(); comboHide(); }
 });
 /* 표를 옆으로 밀거나 화면을 내리면 목록도 칸을 따라감 */
-addEventListener("scroll", () => { if (comboFor && comboEl && !comboEl.hidden) { if (!document.contains(comboFor)) comboHide(); else { const r = comboFor.getBoundingClientRect(); comboEl.style.left = Math.round(Math.min(r.left, innerWidth - 160)) + "px"; comboEl.style.top = Math.round(r.bottom + 2) + "px"; } } }, true);
+addEventListener("scroll", () => { if (comboFor && comboEl && !comboEl.hidden) { if (!document.contains(comboFor)) comboHide(); else comboPlace(comboFor); } }, true);
 addEventListener("resize", () => comboHide());
 
 /* ---------- 사회복무요원 일일 관찰일지 (2026-11-27 사용자 요청, 사용자 양식과 똑같이) ----------
@@ -1200,7 +1207,7 @@ function paintObs(){
       '<td><input type="text" data-o="dept" value="' + esc(r.dept) + '" aria-label="배치부서"' + COMBO_ATTR() + '></td>' +
       '<td><input type="text" data-o="tin" inputmode="numeric" value="' + esc(r.tin) + '" placeholder="00:00" aria-label="출근 시간"' + (r.lock ? LOCK_ATTR : "") + '></td>' +
       '<td><input type="text" data-o="tout" inputmode="numeric" value="' + esc(r.tout) + '" placeholder="00:00" aria-label="퇴근 시간"' + (r.lock ? LOCK_ATTR : "") + '></td>' +
-      '<td><input type="text" data-o="work" value="' + esc(r.work) + '" aria-label="근무내용"></td>' +
+      '<td><input type="text" data-o="work" value="' + esc(r.work) + '" aria-label="근무내용"' + COMBO_ATTR("work") + '></td>' +
       '<td><textarea data-o="note" rows="2" aria-label="특이사항 및 관찰내용">' + esc(r.note) + '</textarea></td>' +
       '<td class="sk"><input type="checkbox" data-o="skip"' + (r.skip ? "" : " checked") + ' aria-label="' + esc(p.name) + ' 인쇄에 넣기" style="width:auto"></td></tr>';
   });
