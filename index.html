@@ -351,7 +351,7 @@ details[open] > summary{margin-bottom:10px}
       <label class="f" style="flex:0 1 110px">2년차 연가(일)<input type="number" id="sv_y2" min="0" inputmode="numeric"></label>
     </div>
     <div id="svZone" tabindex="0" role="group" aria-label="근태현황 캡처 넣기">
-      <span class="pz-t"><strong>근태현황 캡처 넣기</strong><span>포털에서 요원 한 명을 선택하고 이름과 날짜별 근태가 함께 보이게 캡처하세요. 파일을 끌어 놓거나 이 칸에서 붙여넣을 수 있습니다.</span></span>
+      <span class="pz-t"><strong>근태현황 캡처 넣기</strong><span>포털에서 요원 한 명을 선택하고 성명, 소집일자, 연가·병가·특별휴가가 보이게 캡처하세요. 파일을 끌어 놓거나 이 칸에서 붙여넣을 수 있습니다.</span></span>
       <button type="button" class="sm" id="svPick">그림 파일 고르기</button>
       <input type="file" id="svFile" accept="image/*" hidden>
     </div>
@@ -364,7 +364,12 @@ details[open] > summary{margin-bottom:10px}
         <button type="button" class="sm" id="svCaptureCancel">취소</button>
       </div>
     </form>
-    <h3>연가·병가·특별휴가 사용 현황</h3>
+    <section id="svPortal" hidden>
+      <h3>포털 캡처 누계</h3>
+      <div class="muted">캡처에 표시된 누계입니다. 아래 조사일 기준 집계와 한글 서식은 날짜별 근태를 사용합니다.</div>
+      <div class="scroll"><table class="t" id="svPortalTable"></table></div>
+    </section>
+    <h3>연가·병가·특별휴가 사용 현황 (날짜별 근태)</h3>
     <div class="row muted" id="svCover"></div>
     <div class="scroll"><table class="t" id="svTable"></table></div>
     <div class="row"><h3>사회복무요원 근무실태 (조사일)</h3><span id="svDayTag"></span></div>
@@ -1650,12 +1655,32 @@ function svMonthsText(ms){
     lastY = yb; return t;
   }).join(", ");
 }
+const svPortalTime = hours => (Math.floor(hours / 8) ? Math.floor(hours / 8) + "일" : "") +
+  (hours % 8 ? (hours >= 8 ? " " : "") + hours % 8 + "시간" : "") || "0일";
+function svPortalPaint(){
+  const people = db.people.filter(p => p.svPortal);
+  $("svPortal").hidden = !people.length;
+  if (!people.length) return;
+  $("svPortalTable").innerHTML = '<thead><tr><th>성명</th><th>조회기간</th><th>1년차 연가<br>사용 / 기준</th><th>1년차 연가<br>잔여</th><th>2년차 연가<br>사용 / 기준</th><th>연가<br>총 사용</th><th>공무외 병가<br>사용 / 기준</th><th>공무상 병가</th><th>특별휴가</th></tr></thead><tbody>' +
+    people.map(p => {
+      const a = p.svPortal;
+      const time = h => Number.isInteger(h) && h >= 0 ? svPortalTime(h) : "—";
+      const days = n => Number.isInteger(n) && n >= 0 ? n + "일" : "—";
+      const remain = Number.isInteger(a.first) && Number.isInteger(a.firstLimit) ? a.firstLimit - a.first : null;
+      const values = [p.name || "이름 없음", [a.from, a.to].filter(Boolean).join(" ~ ") || "—",
+        time(a.first) + " / " + time(a.firstLimit), remain < 0 ? time(-remain) + " 초과" : time(remain),
+        time(a.second) + " / " + time(a.secondLimit), time(a.total), days(a.sick) + " / " + days(a.sickLimit),
+        days(a.duty), days(a.special)];
+      return '<tr>' + values.map((v, i) => '<td' + (i >= 2 ? ' class="num"' : '') + '>' + esc(v) + '</td>').join("") + '</tr>';
+    }).join("") + '</tbody>';
+}
 function svPaint(){
   if (curView() !== "sv") return;
   const s = db.survey, iso = svIso(), people = svPeople(iso);
   const setV = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v == null ? "" : v; };
   setV("sv_date", iso); setV("sv_org", db.set.org || ""); setV("sv_mgr", s.mgr || db.set.writer || "");
   ["addr","tel","fax","rank","email","mobile","since","chkRank","chkName","y1","y2"].forEach(k => setV("sv_" + k, s[k]));
+  svPortalPaint();
   if (!db.people.length) { $("svCover").innerHTML = ""; $("svTable").innerHTML = '<tbody><tr><td class="muted">요원이 없습니다.</td></tr></tbody>'; $("svDay").innerHTML = ""; $("svDayTag").innerHTML = ""; return; }
   const rows = db.people.map(p => ({p, i: people.indexOf(p), st: svStats(p, iso)}));
   const nums = ({st}) => [st.y1u, st.y1r, st.y2u, st.y2r, st.dutyDays, st.sick, st.sick4, st.special]
@@ -2091,10 +2116,61 @@ function lineName(text){
 }
 /* ---------- 요원별 캡처 넣기: 고른 요원 칸에 붙여 넣은 캡처를 그 요원 달력에 바로 넣음 ---------- */
 let pMsg = null, pPending = null;
+/* 포털 개인 상세 화면의 왼쪽 누계. 날짜별 근태에서 누계를 다시 계산하지 않음. */
+function parseSvPortal(text){
+  const compact = String(text || "").replace(/\s/g, "").replace(/[：;]/g, ":");
+  const annual = compact.indexOf("연가종합"), sick = compact.indexOf("병가종합");
+  if (annual < 0 && sick < 0) return null;
+  const leave = annual < 0 ? "" : compact.slice(0, sick > annual ? sick : undefined);
+  const term = "(?:([0-9]{1,4})일(?:([0-9]{1,2})시간)?|([0-9]{1,2})시간)";
+  const sep = String.raw`[^\p{L}\p{N}]{0,4}`;
+  const time = (s, label) => {
+    const a = s.match(new RegExp(label + sep + term, "u"));
+    return a ? (+a[1] || 0) * 8 + (+a[2] || +a[3] || 0) : null;
+  };
+  const used = leave.indexOf("사용일수"), base = used < 0 ? leave : leave.slice(0, used);
+  const usage = used < 0 ? "" : leave.slice(used);
+  const asDays = (s, label) => {
+    const a = s.match(new RegExp(label + ":?(?:([0-9]{1,4})일|\\(?0건)"));
+    return a ? +(a[1] || 0) : null;
+  };
+  const summary = {
+    firstLimit: time(base, "1(?:차년도|년차)"), secondLimit: time(base, "2(?:차년도|년차)"),
+    total: time(usage, "사용일수"), first: time(usage, "1(?:차년도|년차)"), second: time(usage, "2(?:차년도|년차)"),
+    sick: asDays(compact, "병가종합[^0-9]{0,12}사용일수") ?? asDays(compact, "병가(?=[0-9]+일병가지각)"),
+    sickLimit: sick < 0 ? null : asDays(compact.slice(sick, sick + 65), "기준일수"),
+    duty: asDays(compact, "공무상병가"), special: asDays(compact, "특별휴가")
+  };
+  if (Object.values(summary).every(v => v == null)) return null;
+  const datePattern = "([0-9]{4})[.\\-/~]([0-9]{1,2})[.\\-/~]([0-9]{1,2})(?![0-9])";
+  const date = a => {
+    const m = +a[2], d = +a[3], ym = a[1] + "-" + pad(m);
+    return m >= 1 && m <= 12 && d >= 1 && d <= dim(ym) ? ym + "-" + pad(d) : "";
+  };
+  const dates = label => [...(compact.match(label)?.[0] || "").matchAll(new RegExp(datePattern, "g"))].map(date);
+  const [from = "", to = ""] = dates(/조회기간.{0,48}?(?=성명|소집일자|$)/);
+  const [start = ""] = dates(/소집일자.{0,20}?(?=해제|연가|$)/);
+  const name = compact.match(/성명[:|]?([가-힣]{2,4})(?=소집일자)/)?.[1] || "";
+  return {summary:{...summary, from, to}, name, start};
+}
+
 async function readCapture(file, localOnly = false){
   if (!localOnly && sample && imgOK) return [parseReply((await sample(PROMPT, {images:[file], cache:false})).text)];
   const w = await loadOCR();
   const {c, band} = await ocrCanvas(file);
+  if (localOnly) {
+    const split = Math.round(c.width * 0.56);
+    const left = await w.recognize(c, {rectangle:{left:0, top:0, width:split, height:c.height}}, {text:true});
+    const portal = parseSvPortal(left.data.text);
+    if (portal) {
+      const right = await w.recognize(c, {rectangle:{left:split, top:0, width:c.width - split, height:c.height}}, {text:true});
+      const header = /복무일자|복무상황/.exec(right.data.text);
+      const daily = header ? right.data.text.slice(header.index).split(/\r?\n/).slice(1).join("\n") : "";
+      const {from, to} = portal.summary;
+      const days = (parseOCR(daily).daily[""] || []).filter(x => (!from || x.date >= from) && (!to || x.date <= to));
+      return [{portal, selected:portal.name, days}];
+    }
+  }
   const r0 = await w.recognize(c, {}, {blocks:true, text:true});
   let sel = "";
   if (band != null) (r0.data.blocks || []).forEach(b => (b.paragraphs || []).forEach(pp => (pp.lines || []).forEach(l => {
@@ -2105,13 +2181,18 @@ async function readCapture(file, localOnly = false){
   return rs;
 }
 
-/* 실태조사서는 날짜가 보이는 근태만 반영하고, 같은 달의 다른 날은 보존함 */
+/* 포털 누계와 날짜별 근태는 각각 저장하고, 같은 달의 다른 날은 보존함 */
 let svCapture = null;
 function svCaptureMessage(text, error = false){
   $("svCaptureStatus").textContent = text;
   $("svCaptureStatus").classList.toggle("err", error);
 }
 function svApplyCapture(p, capture){
+  const portal = capture.portal, previous = p.svPortal;
+  const older = portal?.summary.to && previous?.to && portal.summary.to < previous.to;
+  const startConflict = portal?.start && p.start && p.start !== portal.start;
+  if (portal?.start && !p.start) p.start = portal.start;
+  if (portal && !older) p.svPortal = portal.summary;
   const end = endOf(p.id);
   let count = 0;
   for (const [iso, code] of capture.days) {
@@ -2130,11 +2211,13 @@ function svApplyCapture(p, capture){
   $("svCaptureConfirm").hidden = true;
   paint();
   const after = [...capture.days.keys()].filter(iso => iso > svIso() && (!end || iso < end)).length;
-  svCaptureMessage(p.name + " 님 근태 " + count + "일을 반영했습니다." +
+  svCaptureMessage(p.name + " 님 " + (portal ? (older ? "기존의 더 최근 포털 누계를 유지했습니다." : "포털 누계를 반영했습니다.") : "") +
+    (count || !portal ? (portal ? " " : "") + "근태 " + count + "일을 반영했습니다." : "") +
     (capture.unknown ? " 구분을 읽지 못한 날짜 " + capture.unknown + "일은 제외했습니다." : "") +
     (count < capture.days.size ? " 소집해제일부터는 제외했습니다." : "") +
     (after ? " 조사일 이후 " + after + "일은 현황 표에서 제외됩니다." : "") +
-    (!p.start ? " 1년차 연가를 계산하려면 표에 소집일자를 입력하세요." : ""));
+    (startConflict ? " 캡처의 소집일자(" + portal.start + ")와 저장된 소집일자가 다릅니다. 표에서 확인하세요." :
+      !p.start && !portal ? " 1년차 연가를 계산하려면 표에 소집일자를 입력하세요." : ""));
 }
 async function svReadCapture(file){
   if (!file) return;
@@ -2144,11 +2227,11 @@ async function svReadCapture(file){
   $("svCaptureConfirm").hidden = true;
   const original = db;
   reading = true;
-  svCaptureMessage("캡처에서 날짜별 근태를 읽는 중입니다.");
+  svCaptureMessage("캡처에서 연가·병가·특별휴가와 날짜별 근태를 읽는 중입니다.");
   try {
     const results = await readCapture(file, true);
     if (db !== original) { svCaptureMessage("기록을 다시 불러왔습니다. 캡처를 다시 넣어 주세요.", true); return; }
-    const result = results.find(r => r.days.length);
+    const result = results.find(r => r.portal || r.days.length);
     const days = new Map();
     let unknown = 0;
     for (const {date, kind} of result?.days || []) {
@@ -2158,11 +2241,11 @@ async function svReadCapture(file){
       if (code === "확인") unknown++;
       else days.set(ym + "-" + pad(day), code);
     }
-    if (!days.size) {
+    if (!result?.portal && !days.size) {
       svCaptureMessage("날짜와 근태구분을 읽지 못했습니다. 포털에서 요원을 선택한 뒤 날짜별 목록이 보이게 다시 캡처하세요.", true);
       return;
     }
-    const capture = {original, days, unknown};
+    const capture = {original, days, unknown, portal:result.portal};
     const name = result.selected || "";
     const matches = db.people.filter(p => name && String(p.name || "").trim() === name);
     if (matches.length === 1) { svApplyCapture(matches[0], capture); return; }
@@ -2171,7 +2254,7 @@ async function svReadCapture(file){
     $("svCaptureName").value = matches.length ? "" : name;
     $("svCaptureConfirm").hidden = false;
     svCaptureMessage((name ? "읽은 이름은 ‘" + name + "’입니다. " : "캡처에서 이름을 확인하지 못했습니다. ") +
-      "날짜별 근태 " + days.size + "일을 반영할 요원을 확인하세요.");
+      (capture.portal ? "포털 누계" : "날짜별 근태 " + days.size + "일") + "를 반영할 요원을 확인하세요.");
   } catch (e) {
     svCaptureMessage(e?.message === "load" ? "글자 인식 도구를 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 넣어 주세요." : errMsg(e), true);
   } finally { reading = false; }
