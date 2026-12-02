@@ -2408,7 +2408,7 @@ const STANDALONE = window.matchMedia && matchMedia("(display-mode: standalone)")
 let installEvt = null;
 if (ONLINE) {
   const add = (rel, href, extra) => { const l = document.createElement("link"); l.rel = rel; l.href = href; Object.assign(l, extra || {}); document.head.append(l); };
-  add("manifest", "manifest.webmanifest"); add("icon", "icon-192.png", {type:"image/png"}); add("apple-touch-icon", "icon-192.png");
+  add("manifest", "manifest.webmanifest?v=2"); add("icon", "icon-192.png?v=2", {type:"image/png"}); add("apple-touch-icon", "icon-192.png?v=2");
   const m = document.createElement("meta"); m.name = "theme-color"; m.content = "#2c4677"; document.head.append(m);
   /* 엣지·크롬이 설치할 수 있는 앱으로 알아보게 함(저장 없이 그대로 받아 오는 서비스 워커) */
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", {scope: "./"}).catch(() => {});
