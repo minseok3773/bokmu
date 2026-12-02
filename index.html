@@ -1658,6 +1658,8 @@ function svMonthsText(ms){
     lastY = yb; return t;
   }).join(", ");
 }
+const svNameButton = p => '<button type="button" class="sm" data-sv-upload="' + esc(p.id) +
+  '" title="이 요원의 캡처 넣기">' + esc(p.name || "이름 없음") + '</button>';
 const svPortalTime = hours => (Math.floor(hours / 8) ? Math.floor(hours / 8) + "일" : "") +
   (hours % 8 ? (hours >= 8 ? " " : "") + hours % 8 + "시간" : "") || "0일";
 function svPortalPaint(){
@@ -1674,7 +1676,7 @@ function svPortalPaint(){
         time(a.first) + " / " + time(a.firstLimit), remain < 0 ? time(-remain) + " 초과" : time(remain),
         time(a.second) + " / " + time(a.secondLimit), time(a.total), days(a.sick) + " / " + days(a.sickLimit),
         days(a.duty), days(a.special)];
-      return '<tr>' + values.map((v, i) => '<td' + (i >= 2 ? ' class="num"' : '') + '>' + esc(v) + '</td>').join("") + '</tr>';
+      return '<tr>' + values.map((v, i) => '<td' + (i >= 2 ? ' class="num"' : '') + '>' + (i === 0 ? svNameButton(p) : esc(v)) + '</td>').join("") + '</tr>';
     }).join("") + '</tbody>';
 }
 function svPaint(){
@@ -1694,7 +1696,7 @@ function svPaint(){
     .map(x => !st.months.length || x === "" ? '<span class="muted">-</span>' : esc(x));
   const coverage = ({st}) => st.months.length ? esc(svMonthsText(st.months)) +
     (st.unconfirmed ? ' <span class="tag warn">확인 필요 ' + st.unconfirmed + '일</span>' : '') : '날짜별 기록 없음';
-  const nameHtml = ({p, i}) => esc(p.name || "이름 없음") + (i < 0 ? ' <span class="tag">' + (servedOut(p, iso) ? "소집해제" : "조사일 뒤 소집") + '</span>' : '');
+  const nameHtml = ({p, i}) => svNameButton(p) + (i < 0 ? ' <span class="tag">' + (servedOut(p, iso) ? "소집해제" : "조사일 뒤 소집") + '</span>' : '');
   /* 소집일자를 넣는 중이면 표를 새로 그리지 않고 숫자만 바꿈(입력 칸에서 커서가 빠지지 않게) */
   const tb = $("svTable").tBodies[0];
   const same = tb && tb.rows.length === rows.length && rows.every((r, k) => { const inp = tb.rows[k].querySelector("input[data-start]"); return inp && inp.dataset.start === r.p.id; });
@@ -2318,6 +2320,17 @@ $("svFile").addEventListener("change", e => {
   svReadCapture(file);
 });
 const svZone = $("svZone");
+$("svBox").addEventListener("click", e => {
+  const button = e.target.closest("button[data-sv-upload]");
+  if (!button) return;
+  const picker = $("svUploadPerson");
+  if (picker.value !== button.dataset.svUpload) {
+    picker.value = button.dataset.svUpload;
+    picker.dispatchEvent(new Event("change"));
+  }
+  svZone.focus({preventScroll:true});
+  svZone.scrollIntoView({block:"center"});
+});
 svZone.addEventListener("click", e => { if (!e.target.closest("button")) svZone.focus(); });
 svZone.addEventListener("dragover", e => { e.preventDefault(); svZone.classList.add("over"); });
 svZone.addEventListener("dragleave", e => { if (!svZone.contains(e.relatedTarget)) svZone.classList.remove("over"); });
