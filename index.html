@@ -93,11 +93,11 @@ button:disabled{opacity:.5;cursor:default}
 .status{font-size:13px;color:var(--muted);min-height:1.2em}
 .status.err{color:var(--warn)}
 
-#pzone{border:2px dashed var(--accent);background:var(--s-leave);color:var(--ink);border-radius:8px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;cursor:text}
-#pzone:focus{outline:3px solid var(--accent);outline-offset:2px}
-#pzone.over{background:var(--panel)}
-#pzone .pz-t{display:flex;flex-direction:column;gap:2px;min-width:0}
-#pzone strong{color:var(--s-leave-ink)}
+#pzone,#svZone{border:2px dashed var(--accent);background:var(--s-leave);color:var(--ink);border-radius:8px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;cursor:text}
+#pzone:focus,#svZone:focus{outline:3px solid var(--accent);outline-offset:2px}
+#pzone.over,#svZone.over{background:var(--panel)}
+#pzone .pz-t,#svZone .pz-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+#pzone strong,#svZone strong{color:var(--s-leave-ink)}
 #pzone .pz-ready{display:none;font-weight:600;color:var(--s-leave-ink)}
 #pzone:focus .pz-ready{display:inline}
 .pmsg{font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -350,7 +350,21 @@ details[open] > summary{margin-bottom:10px}
       <label class="f" style="flex:0 1 110px">1년차 연가(일)<input type="number" id="sv_y1" min="0" inputmode="numeric"></label>
       <label class="f" style="flex:0 1 110px">2년차 연가(일)<input type="number" id="sv_y2" min="0" inputmode="numeric"></label>
     </div>
-    <h3>3. 연가 및 병가 현황 · 5. 특별휴가</h3>
+    <div id="svZone" tabindex="0" role="group" aria-label="근태현황 캡처 넣기">
+      <span class="pz-t"><strong>근태현황 캡처 넣기</strong><span>포털에서 요원 한 명을 선택하고 이름과 날짜별 근태가 함께 보이게 캡처하세요. 파일을 끌어 놓거나 이 칸에서 붙여넣을 수 있습니다.</span></span>
+      <button type="button" class="sm" id="svPick">그림 파일 고르기</button>
+      <input type="file" id="svFile" accept="image/*" hidden>
+    </div>
+    <div id="svCaptureStatus" class="status" role="status"></div>
+    <form id="svCaptureConfirm" hidden>
+      <div class="row">
+        <label class="f">기존 요원<select id="svCapturePerson"></select></label>
+        <label class="f">새 요원 이름<input id="svCaptureName" type="text"></label>
+        <button type="submit" class="sm pri">선택한 요원에게 반영</button>
+        <button type="button" class="sm" id="svCaptureCancel">취소</button>
+      </div>
+    </form>
+    <h3>연가·병가·특별휴가 사용 현황</h3>
     <div class="row muted" id="svCover"></div>
     <div class="scroll"><table class="t" id="svTable"></table></div>
     <div class="row"><h3>사회복무요원 근무실태 (조사일)</h3><span id="svDayTag"></span></div>
@@ -1591,7 +1605,7 @@ function svStats(p, until){
   }
   const dutyRuns = leaveRuns(list, "공병");
   return {start, y1u, y1r, y2u, y2r, duty: dutyRuns.length ? "o" : "x", dutyRuns,
-    sick: cnt("병가"), sick4: leaveRuns(list, "병가").filter(r => r.n >= 4).length, special: cnt("특휴"),
+    dutyDays: cnt("공병"), unconfirmed: cnt("확인"), sick: cnt("병가"), sick4: leaveRuns(list, "병가").filter(r => r.n >= 4).length, special: cnt("특휴"),
     months: [...new Set(list.map(x => x.ym))]};
 }
 const SV_DAY_COLS = [["n","총 복무 인원"],["ok","정상 출근"],["late","지각"],["sum","유고 계"],["annual","연가"],["sick","병가"],["awol","무단 결근"],["stop","복무 중단"],["edu","교육"],["etc","기타"]];
@@ -1643,9 +1657,11 @@ function svPaint(){
   setV("sv_date", iso); setV("sv_org", db.set.org || ""); setV("sv_mgr", s.mgr || db.set.writer || "");
   ["addr","tel","fax","rank","email","mobile","since","chkRank","chkName","y1","y2"].forEach(k => setV("sv_" + k, s[k]));
   if (!db.people.length) { $("svCover").innerHTML = ""; $("svTable").innerHTML = '<tbody><tr><td class="muted">요원이 없습니다.</td></tr></tbody>'; $("svDay").innerHTML = ""; $("svDayTag").innerHTML = ""; return; }
-  const months = new Set(); let noStart = 0;
-  const rows = db.people.map(p => { const i = people.indexOf(p), st = svStats(p, iso); st.months.forEach(m => months.add(m)); if (!st.start) noStart++; return {p, i, st}; });
-  const nums = ({st}) => [st.y1u, st.y1r, st.y2u, st.y2r, st.duty, st.sick, st.sick4, st.special].map(x => x === "" ? '<span class="muted">-</span>' : esc(x));
+  const rows = db.people.map(p => ({p, i: people.indexOf(p), st: svStats(p, iso)}));
+  const nums = ({st}) => [st.y1u, st.y1r, st.y2u, st.y2r, st.dutyDays, st.sick, st.sick4, st.special]
+    .map(x => !st.months.length || x === "" ? '<span class="muted">-</span>' : esc(x));
+  const coverage = ({st}) => st.months.length ? esc(svMonthsText(st.months)) +
+    (st.unconfirmed ? ' <span class="tag warn">확인 필요 ' + st.unconfirmed + '일</span>' : '') : '날짜별 기록 없음';
   const nameHtml = ({p, i}) => esc(p.name || "이름 없음") + (i < 0 ? ' <span class="tag">' + (servedOut(p, iso) ? "소집해제" : "조사일 뒤 소집") + '</span>' : '');
   /* 소집일자를 넣는 중이면 표를 새로 그리지 않고 숫자만 바꿈(입력 칸에서 커서가 빠지지 않게) */
   const tb = $("svTable").tBodies[0];
@@ -1655,14 +1671,14 @@ function svPaint(){
     tr.className = r.i < 0 ? "off" : ""; tr.cells[0].textContent = r.i < 0 ? "" : r.i + 1; tr.cells[1].innerHTML = nameHtml(r);
     if (document.activeElement !== inp) inp.value = r.st.start;
     nums(r).forEach((x, j) => { tr.cells[3 + j].innerHTML = x; });
+    tr.cells[11].innerHTML = coverage(r);
   });
-  else $("svTable").innerHTML = '<thead><tr><th class="num">연번</th><th>성명</th><th>소집일자</th><th class="num">1년차<br>사용</th><th class="num">1년차<br>잔여</th><th class="num">2년차<br>사용</th><th class="num">2년차<br>잔여</th><th class="num">공무상<br>병가</th><th class="num">공무외<br>병가</th><th class="num">4일 이상<br>(회)</th><th class="num">특별휴가<br>(일)</th></tr></thead><tbody>' +
+  else $("svTable").innerHTML = '<thead><tr><th class="num">연번</th><th>성명</th><th>소집일자</th><th class="num">1년차 연가<br>사용(일)</th><th class="num">1년차 연가<br>잔여(일)</th><th class="num">2년차 연가<br>사용(일)</th><th class="num">2년차 연가<br>잔여(일)</th><th class="num">공무상 병가<br>(일)</th><th class="num">공무외 병가<br>(일)</th><th class="num">4일 이상<br>(회)</th><th class="num">특별휴가<br>(일)</th><th>집계에 포함한 달</th></tr></thead><tbody>' +
     rows.map(r => '<tr' + (r.i < 0 ? ' class="off"' : '') + '><td class="num">' + (r.i < 0 ? '' : r.i + 1) + '</td><td>' + nameHtml(r) + '</td>' +
       '<td><input type="date" data-start="' + esc(r.p.id) + '" value="' + esc(r.st.start) + '" aria-label="' + esc(r.p.name) + ' 소집일자"></td>' +
-      nums(r).map(x => '<td class="num">' + x + '</td>').join("") + '</tr>').join("") + '</tbody>';
-  const ms = [...months].sort();
-  $("svCover").innerHTML = (ms.length ? '<span>기록 있는 달: ' + esc(svMonthsText(ms)) + '</span><span class="tag">기록 없는 달은 세지 않음</span>' : '<span class="tag warn">날짜별 기록이 아직 없습니다</span>') +
-    (noStart ? '<span class="tag warn">소집일자를 넣으면 연가를 1년차·2년차로 나눠 셉니다</span>' : '');
+      nums(r).map(x => '<td class="num">' + x + '</td>').join("") + '<td>' + coverage(r) + '</td></tr>').join("") + '</tbody>';
+  $("svCover").innerHTML = (rows.some(r => r.st.months.length) ? '<span>조사일까지 기록된 날짜 기준으로 사용·잔여 일수를 표시합니다.</span>' : '<span class="tag warn">날짜별 기록이 아직 없습니다</span>') +
+    (rows.some(r => !r.st.start) ? '<span class="tag warn">소집일자를 넣으면 연가를 1년차·2년차로 나눠 셉니다</span>' : '');
   const c = svDay(iso, people);
   $("svDay").innerHTML = '<thead><tr>' + SV_DAY_COLS.map(([, n]) => '<th class="num">' + n + '</th>').join("") + '</tr></thead><tbody><tr>' + SV_DAY_COLS.map(([k]) => '<td class="num">' + c[k] + '</td>').join("") + '</tr></tbody>';
   $("svDayTag").innerHTML = '<span class="muted">' + esc(dotIso(iso)) + (isoWork(iso) ? '' : ' (주말·공휴일)') + '</span>' + (c.chk ? ' <span class="tag warn">확인 필요 ' + c.chk + '명은 정상 출근으로 셈</span>' : '');
@@ -2075,8 +2091,8 @@ function lineName(text){
 }
 /* ---------- 요원별 캡처 넣기: 고른 요원 칸에 붙여 넣은 캡처를 그 요원 달력에 바로 넣음 ---------- */
 let pMsg = null, pPending = null;
-async function readCapture(file){
-  if (sample && imgOK) return [parseReply((await sample(PROMPT, {images:[file], cache:false})).text)];
+async function readCapture(file, localOnly = false){
+  if (!localOnly && sample && imgOK) return [parseReply((await sample(PROMPT, {images:[file], cache:false})).text)];
   const w = await loadOCR();
   const {c, band} = await ocrCanvas(file);
   const r0 = await w.recognize(c, {}, {blocks:true, text:true});
@@ -2088,6 +2104,116 @@ async function readCapture(file){
   rs.forEach(r => { r.ocr = true; if (sel && r.days.length && !r.selected) r.selected = sel; });
   return rs;
 }
+
+/* 실태조사서는 날짜가 보이는 근태만 반영하고, 같은 달의 다른 날은 보존함 */
+let svCapture = null;
+function svCaptureMessage(text, error = false){
+  $("svCaptureStatus").textContent = text;
+  $("svCaptureStatus").classList.toggle("err", error);
+}
+function svApplyCapture(p, capture){
+  const end = endOf(p.id);
+  let count = 0;
+  for (const [iso, code] of capture.days) {
+    if (end && iso >= end) continue;
+    const ym = iso.slice(0, 7), d = +iso.slice(8);
+    const r = rec(ym, p.id, true);
+    if (!r.days) {
+      r.days = defDays(ym);
+      for (const day of Object.keys(r.days)) if (r.days[day] !== "휴일") r.days[day] = "확인";
+      r.src = "사진";
+    }
+    r.days[d] = code;
+    count++;
+  }
+  svCapture = null;
+  $("svCaptureConfirm").hidden = true;
+  paint();
+  const after = [...capture.days.keys()].filter(iso => iso > svIso() && (!end || iso < end)).length;
+  svCaptureMessage(p.name + " 님 근태 " + count + "일을 반영했습니다." +
+    (capture.unknown ? " 구분을 읽지 못한 날짜 " + capture.unknown + "일은 제외했습니다." : "") +
+    (count < capture.days.size ? " 소집해제일부터는 제외했습니다." : "") +
+    (after ? " 조사일 이후 " + after + "일은 현황 표에서 제외됩니다." : "") +
+    (!p.start ? " 1년차 연가를 계산하려면 표에 소집일자를 입력하세요." : ""));
+}
+async function svReadCapture(file){
+  if (!file) return;
+  if (!/^image\//.test(file.type)) { svCaptureMessage("이미지 파일을 선택하세요.", true); return; }
+  if (reading) { svCaptureMessage("앞서 넣은 캡처를 읽는 중입니다."); return; }
+  svCapture = null;
+  $("svCaptureConfirm").hidden = true;
+  const original = db;
+  reading = true;
+  svCaptureMessage("캡처에서 날짜별 근태를 읽는 중입니다.");
+  try {
+    const results = await readCapture(file, true);
+    if (db !== original) { svCaptureMessage("기록을 다시 불러왔습니다. 캡처를 다시 넣어 주세요.", true); return; }
+    const result = results.find(r => r.days.length);
+    const days = new Map();
+    let unknown = 0;
+    for (const {date, kind} of result?.days || []) {
+      const [year, month, day] = date.split("-").map(Number), ym = year + "-" + pad(month);
+      if (month < 1 || month > 12 || day < 1 || day > dim(ym)) continue;
+      const code = mapKind(kind);
+      if (code === "확인") unknown++;
+      else days.set(ym + "-" + pad(day), code);
+    }
+    if (!days.size) {
+      svCaptureMessage("날짜와 근태구분을 읽지 못했습니다. 포털에서 요원을 선택한 뒤 날짜별 목록이 보이게 다시 캡처하세요.", true);
+      return;
+    }
+    const capture = {original, days, unknown};
+    const name = result.selected || "";
+    const matches = db.people.filter(p => name && String(p.name || "").trim() === name);
+    if (matches.length === 1) { svApplyCapture(matches[0], capture); return; }
+    svCapture = capture;
+    $("svCapturePerson").replaceChildren(new Option("요원 선택", ""), ...db.people.map(p => new Option(p.name || "이름 없음", p.id)));
+    $("svCaptureName").value = matches.length ? "" : name;
+    $("svCaptureConfirm").hidden = false;
+    svCaptureMessage((name ? "읽은 이름은 ‘" + name + "’입니다. " : "캡처에서 이름을 확인하지 못했습니다. ") +
+      "날짜별 근태 " + days.size + "일을 반영할 요원을 확인하세요.");
+  } catch (e) {
+    svCaptureMessage(e?.message === "load" ? "글자 인식 도구를 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 넣어 주세요." : errMsg(e), true);
+  } finally { reading = false; }
+}
+$("svCaptureConfirm").addEventListener("submit", e => {
+  e.preventDefault();
+  if (!svCapture || svCapture.original !== db) {
+    $("svCaptureConfirm").hidden = true;
+    svCaptureMessage("기록이 바뀌었습니다. 캡처를 다시 넣어 주세요.", true);
+    return;
+  }
+  let p = person($("svCapturePerson").value);
+  if (!p) {
+    const name = $("svCaptureName").value.trim();
+    if (!name || db.people.some(p => String(p.name || "").trim() === name)) {
+      svCaptureMessage("목록에서 기존 요원을 선택하거나 새 요원 이름을 입력하세요.", true);
+      return;
+    }
+    p = findOrAdd(name, false);
+  }
+  svApplyCapture(p, svCapture);
+});
+$("svCaptureCancel").addEventListener("click", () => {
+  svCapture = null;
+  $("svCaptureConfirm").hidden = true;
+  svCaptureMessage("캡처 반영을 취소했습니다.");
+});
+$("svPick").addEventListener("click", () => $("svFile").click());
+$("svFile").addEventListener("change", e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  svReadCapture(file);
+});
+const svZone = $("svZone");
+svZone.addEventListener("click", e => { if (!e.target.closest("button")) svZone.focus(); });
+svZone.addEventListener("dragover", e => { e.preventDefault(); svZone.classList.add("over"); });
+svZone.addEventListener("dragleave", e => { if (!svZone.contains(e.relatedTarget)) svZone.classList.remove("over"); });
+svZone.addEventListener("drop", e => {
+  e.preventDefault();
+  svZone.classList.remove("over");
+  svReadCapture(e.dataTransfer.files[0]);
+});
 function setPMsg(pid, html, err){ pMsg = {pid, html, err: !!err}; paintPerson(); }
 function putForPerson(pid, rs, force){
   const p = person(pid); if (!p) return;
@@ -2135,12 +2261,13 @@ $("person").addEventListener("change", e => { if (e.target.id === "pfile") { con
 $("person").addEventListener("dragleave", e => { const z = e.target.closest && e.target.closest("#pzone"); if (z) z.classList.remove("over"); });
 $("person").addEventListener("drop", e => { const z = e.target.closest && e.target.closest("#pzone"); if (z) { e.preventDefault(); z.classList.remove("over"); readForPerson([...(e.dataTransfer && e.dataTransfer.files || [])]); } });
 
-/* 붙여넣기: 캡처 칸(#pzone)이나 요원별 근태 화면에서는 고른 요원의 캡처로 읽음. 다른 화면에서 붙인 캡처는 요원별 근태 화면으로 옮겨 읽음.
+/* 붙여넣기: 실태조사서에서는 실태조사서 캡처로, 나머지 화면에서는 고른 요원의 근태 캡처로 읽음.
    표·글자 붙여넣기는 읽지 않음('한꺼번에 넣기'는 2026-12-01 사용자 요청으로 뺌: 여러 요원 표·엑셀·여러 그림·Claude판 종이 스캔 읽기) */
 document.addEventListener("paste", e => {
   const t = e.target, inZone = !!(t && t.closest && t.closest("#pzone"));
   if (!inZone && t && t.closest && t.closest("input,textarea,select,[contenteditable]")) return;
   const fs = [...(e.clipboardData && e.clipboardData.items || [])].filter(it => it.kind === "file" && /^image\//.test(it.type)).map(it => it.getAsFile());
+  if (curView() === "sv" && fs.length) { e.preventDefault(); svReadCapture(fs[0]); return; }
   if (!fs.length) { if (inZone) { e.preventDefault(); setPMsg(cur.pid, "붙여 넣은 것이 그림이 아닙니다. 포털 화면을 캡처(Win+Shift+S)한 뒤 Ctrl+V 해 주세요.", true); } return; }
   if (!person(cur.pid)) return;
   e.preventDefault();
