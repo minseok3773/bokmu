@@ -513,6 +513,12 @@ const servedOut = (p, iso) => { const e = endOf(p.id); return !!e && iso >= e; }
 const activeIn = (p, ym) => { const e = endOf(p.id); return !e || e > ym + "-01"; };
 /* 그 달 보수명세서·복무상황부에 올릴 요원(그 달 전에 소집해제한 요원은 뺌) */
 const monthPeople = ym => db.people.filter(p => activeIn(p, ym));
+/* 요원별 근태에서는 소집해제한 달까지 날짜를 확인하고 고칠 수 있음 */
+const lastServiceMonth = p => endOf(p.id).slice(0, 7);
+const attendancePeople = ym => db.people.filter(p => {
+  const last = lastServiceMonth(p);
+  return !last || ym <= last;
+});
 function daysOf(ym, pid){
   const r = rec(ym, pid), base = r && r.days ? r.days : defDays(ym), e = endOf(pid);
   if (!e || ym < e.slice(0, 7)) return base;
@@ -613,13 +619,14 @@ document.addEventListener("click", e => {
 addEventListener("hashchange", () => { const raw = location.hash.slice(1), v = viewOf(raw); if (v && (v !== curView() || raw !== v)) showView(v, v === curView()); });
 
 /* ---------- 화면 ---------- */
-function paintChips(){
+function paintChips(people = attendancePeople(cur.ym)){
   const box = $("chips");
   if (!db.people.length) { box.innerHTML = '<span class="muted">사진을 올리면 합계표의 요원이 자동으로 추가됩니다. 직접 추가해도 됩니다.</span>'; return; }
-  box.innerHTML = db.people.map(p => {
-    const r = rec(cur.ym, p.id), gone = !activeIn(p, cur.ym), dim = gone || !(r && r.days);
+  if (!people.length) { box.innerHTML = '<span class="muted">이 달에 표시할 요원이 없습니다.</span>'; return; }
+  box.innerHTML = people.map(p => {
+    const r = rec(cur.ym, p.id), dim = !(r && r.days);
     return '<button type="button" class="chip' + (p.id === cur.pid ? " on" : "") + (dim ? " dim" : "") + '" data-pid="' + p.id + '"' +
-      (gone ? ' title="' + esc(fmtIso(endOf(p.id))) + ' 소집해제"' : dim ? ' title="이번 달 날짜별 기록 없음"' : "") + '>' + esc(p.name || "이름 없음") + (gone ? " (해제)" : "") + '</button>';
+      (dim ? ' title="이번 달 날짜별 기록 없음"' : "") + '>' + esc(p.name || "이름 없음") + '</button>';
   }).join("");
 }
 function paintPerson(){
@@ -832,16 +839,21 @@ $("calPanel").addEventListener("click", e => {
   else if (t.dataset.cm) calGo(t.dataset.cm);
   else if (t.dataset.ym) { db.ui.calMode = "month"; calGo(t.dataset.ym); }
   /* 이름 딱지·이름을 누르면 그 요원의 달력(고치는 곳)으로 */
-  else if (t.dataset.goto && person(t.dataset.goto)) { cur.pid = t.dataset.goto; pMsg = null; pPending = null; paint(); showView("person"); }
+  else if (t.dataset.goto && person(t.dataset.goto)) {
+    cur.pid = t.dataset.goto;
+    const last = lastServiceMonth(person(cur.pid));
+    if (last && cur.ym > last) cur.ym = last;
+    pMsg = null; pPending = null; paint(); showView("person");
+  }
 });
 $("calWho").addEventListener("change", e => { db.ui.calWho = e.target.value; calPaint(); save(); });
 
 function paint(){
-  if (cur.pid && !person(cur.pid)) cur.pid = "";
-  if (!cur.pid && db.people.length) cur.pid = db.people[0].id;
+  const people = attendancePeople(cur.ym);
+  if (!people.some(p => p.id === cur.pid)) cur.pid = people[0]?.id || "";
   db.ui.ym = cur.ym; db.ui.pid = cur.pid;
   $("month").value = cur.ym;
-  paintChips(); paintPerson(); calPaint(); paintAll(); paintObs(); svPaint(); save();
+  paintChips(people); paintPerson(); calPaint(); paintAll(); paintObs(); svPaint(); save();
 }
 
 /* ---------- 요원 화면 이벤트 ---------- */
