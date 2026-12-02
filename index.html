@@ -350,8 +350,11 @@ details[open] > summary{margin-bottom:10px}
       <label class="f" style="flex:0 1 110px">1년차 연가(일)<input type="number" id="sv_y1" min="0" inputmode="numeric"></label>
       <label class="f" style="flex:0 1 110px">2년차 연가(일)<input type="number" id="sv_y2" min="0" inputmode="numeric"></label>
     </div>
-    <div id="svZone" tabindex="0" role="group" aria-label="근태현황 캡처 넣기">
-      <span class="pz-t"><strong>근태현황 캡처 넣기</strong><span>포털에서 요원 한 명을 선택하고 성명, 소집일자, 연가·병가·특별휴가가 보이게 캡처하세요. 파일을 끌어 놓거나 이 칸에서 붙여넣을 수 있습니다.</span></span>
+    <div class="row">
+      <label class="f">캡처를 넣을 요원<select id="svUploadPerson"><option value="">포털 이름으로 찾기</option></select></label>
+    </div>
+    <div id="svZone" tabindex="0" role="group" aria-labelledby="svUploadTitle">
+      <span class="pz-t"><strong id="svUploadTitle">요원별 근태현황 캡처 넣기</strong><span>포털에서 같은 요원을 선택하고 성명, 소집일자, 연가·병가·특별휴가가 보이게 캡처하세요. 파일을 끌어 놓거나 이 칸에서 붙여넣을 수 있습니다.</span></span>
       <button type="button" class="sm" id="svPick">그림 파일 고르기</button>
       <input type="file" id="svFile" accept="image/*" hidden>
     </div>
@@ -1680,6 +1683,10 @@ function svPaint(){
   const setV = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v == null ? "" : v; };
   setV("sv_date", iso); setV("sv_org", db.set.org || ""); setV("sv_mgr", s.mgr || db.set.writer || "");
   ["addr","tel","fax","rank","email","mobile","since","chkRank","chkName","y1","y2"].forEach(k => setV("sv_" + k, s[k]));
+  const picker = $("svUploadPerson"), selected = picker.value;
+  picker.replaceChildren(new Option("포털 이름으로 찾기", ""), ...db.people.map(p => new Option(p.name || "이름 없음", p.id)));
+  if (person(selected)) picker.value = selected;
+  svUploadTitle();
   svPortalPaint();
   if (!db.people.length) { $("svCover").innerHTML = ""; $("svTable").innerHTML = '<tbody><tr><td class="muted">요원이 없습니다.</td></tr></tbody>'; $("svDay").innerHTML = ""; $("svDayTag").innerHTML = ""; return; }
   const rows = db.people.map(p => ({p, i: people.indexOf(p), st: svStats(p, iso)}));
@@ -2225,9 +2232,9 @@ async function svReadCapture(file){
   if (reading) { svCaptureMessage("앞서 넣은 캡처를 읽는 중입니다."); return; }
   svCapture = null;
   $("svCaptureConfirm").hidden = true;
-  const original = db;
+  const original = db, target = person($("svUploadPerson").value);
   reading = true;
-  svCaptureMessage("캡처에서 연가·병가·특별휴가와 날짜별 근태를 읽는 중입니다.");
+  svCaptureMessage((target ? target.name + " 님 " : "") + "캡처에서 연가·병가·특별휴가와 날짜별 근태를 읽는 중입니다.");
   try {
     const results = await readCapture(file, true);
     if (db !== original) { svCaptureMessage("기록을 다시 불러왔습니다. 캡처를 다시 넣어 주세요.", true); return; }
@@ -2247,6 +2254,18 @@ async function svReadCapture(file){
     }
     const capture = {original, days, unknown, portal:result.portal};
     const name = result.selected || "";
+    if (target) {
+      if (person(target.id) !== target) {
+        svCaptureMessage("선택한 요원을 찾을 수 없습니다. 요원을 다시 고른 뒤 캡처를 넣어 주세요.", true);
+        return;
+      }
+      if (name && name !== String(target.name || "").trim()) {
+        svCaptureMessage("선택한 요원은 ‘" + target.name + "’, 캡처에서 읽은 이름은 ‘" + name + "’입니다. 요원 선택과 캡처를 확인한 뒤 다시 넣어 주세요.", true);
+        return;
+      }
+      svApplyCapture(target, capture);
+      return;
+    }
     const matches = db.people.filter(p => name && String(p.name || "").trim() === name);
     if (matches.length === 1) { svApplyCapture(matches[0], capture); return; }
     svCapture = capture;
@@ -2281,6 +2300,16 @@ $("svCaptureCancel").addEventListener("click", () => {
   svCapture = null;
   $("svCaptureConfirm").hidden = true;
   svCaptureMessage("캡처 반영을 취소했습니다.");
+});
+function svUploadTitle(){
+  const p = person($("svUploadPerson").value);
+  $("svUploadTitle").textContent = p ? (p.name || "이름 없음") + " 님 근태현황 캡처 넣기" : "요원별 근태현황 캡처 넣기";
+}
+$("svUploadPerson").addEventListener("change", () => {
+  svCapture = null;
+  $("svCaptureConfirm").hidden = true;
+  svUploadTitle();
+  if (!reading) svCaptureMessage("");
 });
 $("svPick").addEventListener("click", () => $("svFile").click());
 $("svFile").addEventListener("change", e => {
