@@ -179,6 +179,27 @@ button:disabled{opacity:.5;cursor:default}
 .leg span{padding:1px 8px;border-radius:4px;font-weight:600}
 table.t td.warn{color:var(--warn);font-weight:700}
 #calSum button,#svTable td:nth-child(2){white-space:nowrap}
+/* 처방전(병가 서류 대조) */
+#rxWho{width:auto;max-width:160px;padding:3px 6px;font-size:13px}
+#rxMissing{gap:6px}
+.rx-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.rx-card + .rx-card{margin-top:12px}
+.rx-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.rx-head h3{font-size:15px;color:var(--ink)}
+table.rx td{vertical-align:top}
+table.rx td:first-child{white-space:nowrap}
+.rx-ok{color:var(--ok);font-weight:700}
+.rx-no{color:var(--warn);font-weight:700}
+.rx-docs{display:flex;flex-direction:column;gap:6px}
+.rx-doc{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:14px;border-top:1px dashed var(--line);padding-top:6px}
+.rx-form{border:1px solid var(--accent);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.rx-types{display:inline-flex;flex-wrap:wrap;gap:4px}
+.rx-types button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+#rxZone{border:2px dashed var(--accent);background:var(--s-leave);color:var(--ink);border-radius:8px;padding:8px 12px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;cursor:text}
+#rxZone:focus{outline:3px solid var(--accent);outline-offset:2px}
+#rxZone.over{background:var(--panel)}
+#rxMsg{font-size:14px;gap:6px}
+#rxMsg.err{color:var(--warn)}
 .mlist{display:none;flex-direction:column}
 .mlist .ml{display:flex;gap:8px;align-items:flex-start;border-bottom:1px solid var(--line);padding:6px 0}
 .mlist .mld{flex:0 0 66px;font-size:13px;color:var(--muted);padding-top:1px}
@@ -253,6 +274,7 @@ details[open] > summary{margin-bottom:10px}
   <div class="grp">기록</div>
   <button type="button" data-view="person">요원별 근태</button>
   <button type="button" data-view="cal">복무 달력·보수명세서</button>
+  <button type="button" data-view="rx">처방전</button>
   <div class="grp">작성</div>
   <button type="button" data-view="obs">일일 관찰일지</button>
   <button type="button" data-view="sv">실태조사서</button>
@@ -297,6 +319,13 @@ details[open] > summary{margin-bottom:10px}
       <div class="row"><button id="copyAll" type="button" class="sm">숫자 모두 복사</button><button id="printAll" type="button" class="sm pri">전체 복무상황부 파일</button></div></div>
     <div class="scroll"><table class="t" id="allTable"></table></div>
     <div class="status" id="allStatus"></div>
+  </section>
+
+  <section class="panel" id="rxPanel" data-view="rx" hidden>
+    <div class="band"><h2>처방전 · 병가 서류 대조</h2><div class="row"><select id="rxWho" aria-label="요원 고르기"></select></div></div>
+    <div class="row" id="rxMissing"></div>
+    <div id="rxBody"></div>
+    <div class="status" id="rxStatus"></div>
   </section>
 
   <section class="panel" id="obsPanel" data-view="obs" hidden>
@@ -475,7 +504,7 @@ const SV_DEF = {date:"", addr:"", tel:"", fax:"", mgr:"", rank:"", email:"", mob
 /* 한글을 치는 도중에 남은 조각: 자음·모음 낱자(ㄱ~ㅣ)만 있거나 한 글자뿐인 값 */
 function isJamoJunk(v){ const t = String(v || "").trim(); return !!t && (/^[\u1100-\u11FF\u3131-\u318E]+$/.test(t) || t.length === 1); }
 function blank(){
-  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,depts:"1층,2층,3층",works:"1층 사무업무지원,2층 세탁업무 지원,3층 프로그램 보조",obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, survey:Object.assign({}, SV_DEF), ui:{}};
+  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,depts:"1층,2층,3층",works:"1층 사무업무지원,2층 세탁업무 지원,3층 프로그램 보조",obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, survey:Object.assign({}, SV_DEF), docs:[], ui:{}};
 }
 function norm(d){
   const b = blank();
@@ -497,6 +526,8 @@ function norm(d){
   d.obs = d.obs && typeof d.obs === "object" ? d.obs : {};
   /* 실태조사서(2026-11-30 추가): 주소·전화·담당자 등 {SV_DEF}. 예전 기록에는 없으므로 기본값으로 채움. 요원별 소집일자는 요원의 start */
   d.survey = Object.assign({}, SV_DEF, d.survey && typeof d.survey === "object" ? d.survey : {});
+  /* 병가 서류(2026-12-06 추가): [{id, pid, type, from, to, place, memo}] — 종류·날짜만, 서류 사진은 저장하지 않음. 예전 기록에는 없으므로 빈 목록 */
+  d.docs = Array.isArray(d.docs) ? d.docs.filter(x => x && x.id && x.pid && /^\d{4}-\d{2}-\d{2}$/.test(x.from || "")) : [];
   d.v = 1;
   return d;
 }
@@ -613,11 +644,11 @@ function portalCheck(ym, pid){
 
 /* ---------- 왼쪽 메뉴 (2026-11-30 사용자 요청 "복무달력, 실태조사서 같은 항목들이 밑으로 쭉 나열되게 하지 말고 스크린샷처럼 왼쪽 옆으로 나열되게") ----------
    메뉴를 누르면 그 칸만 오른쪽에 보임. 고른 화면은 db.ui.view에 기억하고, 주소 끝(#cal 등)으로도 열 수 있음 */
-const VIEWS = ["person","cal","obs","sv","set"];
+const VIEWS = ["person","cal","rx","obs","sv","set"];
 /* 복무 달력과 보수명세서는 한 화면(2026-12-01 사용자 요청 "복무달력이랑 보수명세서는 한 화면에 같이 보이게"). 예전에 기억한 화면·주소(#pay, #up)는 옮겨 줌 */
 const VIEW_ALIAS = {pay: "cal", up: "person"};
 const viewOf = v => VIEWS.includes(v) ? v : (VIEW_ALIAS[v] || "");
-const YM_VIEWS = new Set(["person","cal"]);   /* 맨 위 '복무 연월'을 쓰는 화면 */
+const YM_VIEWS = new Set(["person","cal","rx"]);   /* 맨 위 '복무 연월'을 쓰는 화면 */
 function curView(){ return viewOf(db.ui.view) || "person"; }
 function paintTop(){ const v = curView(); $("ymRow").hidden = !YM_VIEWS.has(v); $("topBar").hidden = $("ymRow").hidden && $("deskBtn").hidden; }
 function showView(v, keepScroll){
@@ -628,6 +659,7 @@ function showView(v, keepScroll){
   paintTop();
   if (location.hash !== "#" + v) { try { history.replaceState(null, "", "#" + v); } catch (e) {} }
   if (v === "sv") svPaint();
+  if (v === "rx") rxPaint();
   if (v === "obs") fitObsPreview();
   if (!keepScroll) window.scrollTo(0, 0);
   /* 휴대폰(위쪽 가로 띠): 고른 메뉴가 보이게 */
@@ -870,12 +902,236 @@ $("calPanel").addEventListener("click", e => {
 });
 $("calWho").addEventListener("change", e => { db.ui.calWho = e.target.value; calPaint(); save(); });
 
+/* ---------- 처방전: 병가 서류 대조 ----------
+   2026-12-06 사용자 요청 "병가를 사용하면 필요한 게 처방전, 진단서, 소견서, 진료확인서야 … 병가를 사용한 날짜와 병가에 필요한 서류 날짜가 맞는지 대조하는 기능을 왼쪽에 처방전이라는 기능을 넣어줘".
+   요원 달력의 병가·공무상병가 날(daysOf: 소집해제 반영)과 넣은 서류(종류·날짜·기간)를 날짜로 맞춰 봄.
+   병가는 이어진 날(사이 주말·공휴일 포함)을 한 묶음으로 보고, 날마다 그 날짜를 덮는 서류가 있는지 봄. 서류 쪽에서는 병가 없는 날에 걸린 서류를 찾음.
+   서류는 db.docs에 종류·날짜·병원·메모만 저장. 서류 사진은 이 컴퓨터 안에서 글자만 읽어 날짜 칸을 채우고 저장하지 않음(진료 서류는 민감한 개인정보) */
+const RX_TYPES = ["처방전","진단서","소견서","진료확인서","기타"];
+const RX_SICK = {병가:"병가", 공병:"공무상병가"};
+let rxEdit = null, rxDelArm = null;
+const rxDocs = pid => db.docs.filter(x => x.pid === pid).sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : 0);
+const rxEnd = doc => doc.to && doc.to > doc.from ? doc.to : doc.from;
+const rxCovers = (doc, iso) => iso >= doc.from && iso <= rxEnd(doc);
+const isoTime = iso => { const [y, m, d] = iso.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+const rxGap = (a, b) => Math.abs(Math.round((isoTime(b) - isoTime(a)) / 864e5));
+const rxMD = iso => { const [, m, d] = iso.split("-").map(Number); return m + "/" + d; };
+const rxDay = iso => { const [y, m, d] = iso.split("-").map(Number); return m + "/" + d + "(" + "일월화수목금토"[new Date(y, m - 1, d).getDay()] + ")"; };
+const rxSpan = run => run.s === run.e ? rxDay(run.s) : rxDay(run.s) + "~" + rxDay(run.e);
+const rxDocDate = doc => rxEnd(doc) === doc.from ? rxMD(doc.from) : rxMD(doc.from) + "~" + rxMD(rxEnd(doc));
+/* 한 달의 병가 묶음: 같은 종류(병가/공무상병가)가 이어진 날(사이 휴일은 이어짐). 날짜별 기록이 없는 달은 없음 */
+function rxRuns(pid, ym){
+  const r = rec(ym, pid); if (!r || !r.days) return [];
+  const days = daysOf(ym, pid), runs = []; let cur = null;
+  for (let d = 1; d <= dim(ym); d++) {
+    const c = days[d], iso = ym + "-" + pad(d);
+    if (RX_SICK[c]) { if (cur && cur.code === c) { cur.days.push(iso); cur.e = iso; } else { cur = {code: c, s: iso, e: iso, days: [iso]}; runs.push(cur); } }
+    else if (c !== "휴일") cur = null;
+  }
+  return runs;
+}
+const rxMonths = () => Object.keys(db.months).filter(k => /^\d{4}-\d{2}$/.test(k)).sort();
+function rxAllSick(pid){ const out = []; rxMonths().forEach(ym => rxRuns(pid, ym).forEach(run => out.push(...run.days))); return out; }
+function rxRunState(run, docs){
+  const hit = run.days.map(iso => docs.filter(doc => rxCovers(doc, iso)));
+  return {n: hit.filter(h => h.length).length, total: run.days.length, docs: [...new Set([].concat(...hit))], missing: run.days.filter((_, i) => !hit[i].length)};
+}
+/* 서류 하나: 병가 날을 덮으면 맞음, 아니면 가장 가까운 병가와 며칠 차이인지 */
+function rxDocState(doc, sick){
+  const on = sick.filter(iso => rxCovers(doc, iso));
+  if (on.length) return {ok: true, on};
+  let near = "", gap = Infinity;
+  sick.forEach(iso => { const g = Math.min(rxGap(doc.from, iso), rxGap(rxEnd(doc), iso)); if (g < gap) { gap = g; near = iso; } });
+  return {ok: false, near, gap};
+}
+function rxFormHtml(){
+  const e = rxEdit;
+  return '<div class="rx-form" id="rxForm"><div class="row"><strong>' + (e.id ? "서류 고치기" : "서류 넣기") + '</strong><span class="rx-types" role="group" aria-label="서류 종류">' +
+      RX_TYPES.map(t => '<button type="button" class="sm' + (e.type === t ? " on" : "") + '" data-rxtype="' + t + '" aria-pressed="' + (e.type === t) + '">' + t + '</button>').join("") + '</span></div>' +
+    '<div class="row">' +
+      '<label class="f" style="flex:0 1 170px">날짜 (진료일·발행일)<input type="date" id="rx_from" value="' + esc(e.from || "") + '"></label>' +
+      '<label class="f" style="flex:0 1 170px">끝 날짜 (여러 날이면)<input type="date" id="rx_to" value="' + esc(e.to || "") + '"></label>' +
+      '<label class="f">병원<input type="text" id="rx_place" value="' + esc(e.place || "") + '" placeholder="예: ○○의원"></label>' +
+      '<label class="f">메모<input type="text" id="rx_memo" value="' + esc(e.memo || "") + '"></label>' +
+    '</div>' +
+    '<div id="rxZone" tabindex="0" role="button" aria-label="서류 사진 붙여 넣기"><strong>서류 사진으로 날짜 읽기</strong><span class="muted">이 칸을 누르고 Ctrl+V, 끌어 놓기, 또는</span>' +
+      '<button type="button" class="sm" id="rxPick">사진 고르기</button><input type="file" id="rxFile" accept="image/*" hidden><span class="muted">사진은 저장하지 않고 이 컴퓨터 안에서 날짜만 읽습니다</span></div>' +
+    (e.msg ? '<div class="row' + (e.err ? " err" : "") + '" id="rxMsg">' + e.msg + '</div>' : '') +
+    '<div class="row"><button type="button" class="pri" id="rxSave">저장</button><button type="button" id="rxCancel">취소</button></div></div>';
+}
+function rxCard(p, ym){
+  const docs = rxDocs(p.id), runs = rxRuns(p.id, ym), sick = rxAllSick(p.id);
+  const mS = ym + "-01", mE = ym + "-" + pad(dim(ym));
+  const mdocs = docs.filter(doc => doc.from <= mE && rxEnd(doc) >= mS);
+  const sickN = runs.reduce((a, r) => a + r.days.length, 0), okN = runs.reduce((a, r) => a + rxRunState(r, docs).n, 0);
+  let h = '<div class="rx-card" data-rxcard="' + esc(p.id) + '"><div class="rx-head"><h3>' + esc(p.name || "이름 없음") + '</h3><span class="row">' +
+    (sickN ? '<span class="muted">병가 ' + sickN + '일</span>' + (okN === sickN ? '<span class="tag ok">서류 모두 맞음</span>' : '<span class="tag warn">서류 없는 날 ' + (sickN - okN) + '일</span>') : '<span class="muted">이 달 병가 없음</span>') +
+    '<button type="button" class="sm" data-rxadd="' + esc(p.id) + '">+ 서류 넣기</button></span></div>';
+  if (rxEdit && rxEdit.pid === p.id) h += rxFormHtml();
+  if (runs.length) h += '<div class="scroll"><table class="t rx"><thead><tr><th>병가</th><th>서류</th><th>대조</th><th></th></tr></thead><tbody>' + runs.map(run => {
+    const st = rxRunState(run, docs);
+    return '<tr><td>' + rxSpan(run) + (run.code === "공병" ? ' <span class="tag">공무상병가</span>' : '') + '<br><span class="muted">' + run.days.length + '일</span></td>' +
+      '<td>' + (st.docs.length ? st.docs.map(doc => esc(doc.type) + ' ' + rxDocDate(doc)).join("<br>") : '<span class="muted">-</span>') + '</td>' +
+      '<td>' + (st.n === st.total ? '<span class="rx-ok">✓ 맞음</span>' : '<span class="rx-no">' + (st.n ? '일부 없음' : '✗ 서류 없음') + '</span>' + (st.n ? '<br><span class="muted">' + st.missing.map(rxDay).join(", ") + ' 서류 없음</span>' : '')) + '</td>' +
+      '<td>' + (st.missing.length ? '<button type="button" class="sm" data-rxadd="' + esc(p.id) + '" data-rxfrom="' + st.missing[0] + '">서류 넣기</button>' : '') + '</td></tr>';
+  }).join("") + '</tbody></table></div>';
+  if (mdocs.length) h += '<div class="rx-docs">' + mdocs.map(doc => {
+    const ds = rxDocState(doc, sick);
+    return '<div class="rx-doc"><strong>' + esc(doc.type) + '</strong><span>' + rxDocDate(doc) + '</span>' + (doc.place ? '<span class="muted">' + esc(doc.place) + '</span>' : '') + (doc.memo ? '<span class="muted">' + esc(doc.memo) + '</span>' : '') +
+      (ds.ok ? '<span class="tag ok">병가 날짜 맞음 (' + ds.on.map(rxMD).join(", ") + ')</span>' : '<span class="tag warn">병가 없는 날' + (ds.near ? ' · 가까운 병가 ' + rxMD(ds.near) + ' (' + ds.gap + '일 차이)' : '') + '</span>') +
+      '<button type="button" class="sm" data-rxedit="' + esc(doc.id) + '">고치기</button><button type="button" class="sm danger" data-rxdel="' + esc(doc.id) + '">' + (rxDelArm === doc.id ? "정말 지우기" : "지우기") + '</button></div>';
+  }).join("") + '</div>';
+  return h + '</div>';
+}
+function rxPaint(){
+  if (curView() !== "rx") return;
+  const ym = cur.ym, who = db.ui.rxWho && person(db.ui.rxWho) ? db.ui.rxWho : "";
+  $("rxWho").innerHTML = '<option value="">전체 요원</option>' + db.people.map(p => '<option value="' + esc(p.id) + '"' + (p.id === who ? " selected" : "") + '>' + esc(p.name || "이름 없음") + '</option>').join("");
+  if (!db.people.length) { $("rxMissing").innerHTML = ""; $("rxBody").innerHTML = '<span class="muted">요원이 없습니다.</span>'; return; }
+  const people = who ? [person(who)] : monthPeople(ym);
+  if (rxEdit && person(rxEdit.pid) && !people.some(p => p.id === rxEdit.pid)) people.push(person(rxEdit.pid));
+  /* 전체 기간에서 서류 없는 병가(누르면 그 달로) */
+  const miss = []; let anySick = false;
+  (who ? [person(who)] : db.people).forEach(p => { const docs = rxDocs(p.id); rxMonths().forEach(k => rxRuns(p.id, k).forEach(run => { anySick = true; if (rxRunState(run, docs).missing.length) miss.push({p, k, run}); })); });
+  $("rxMissing").innerHTML = miss.length ? '<span class="tag warn">서류 없는 병가 ' + miss.length + '건</span>' + miss.map(x => '<button type="button" class="sm" data-rxgo="' + x.k + '" data-rxp="' + esc(x.p.id) + '">' + esc(x.p.name || "이름 없음") + ' ' + rxSpan(x.run) + '</button>').join("")
+    : anySick ? '<span class="tag ok">모든 병가에 날짜가 맞는 서류가 있습니다</span>' : '<span class="muted">요원 달력에 병가가 없습니다.</span>';
+  $("rxBody").innerHTML = people.length ? people.map(p => rxCard(p, ym)).join("") : '<span class="muted">이 달에 복무한 요원이 없습니다.</span>';
+}
+/* 입력 칸의 값을 rxEdit에 옮김(다시 그려도 쓰던 값이 남게) */
+function rxSync(){
+  if (!rxEdit || !$("rx_from")) return;
+  rxEdit.from = $("rx_from").value; rxEdit.to = $("rx_to").value; rxEdit.place = $("rx_place").value; rxEdit.memo = $("rx_memo").value;
+}
+function rxOpen(pid, from, doc){
+  rxEdit = doc ? Object.assign({}, doc) : {pid, type: (db.docs.length && db.docs[db.docs.length - 1].type) || "처방전", from: from || "", to: "", place: "", memo: ""};
+  rxEdit.msg = ""; rxEdit.err = false; rxPaint();
+  const card = document.querySelector('[data-rxcard="' + rxEdit.pid + '"]'); if (card && card.scrollIntoView) card.scrollIntoView({block: "nearest"});
+  const f = $("rx_from"); if (f && !doc) f.focus();
+}
+$("rxPanel").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) { if (e.target.closest("#rxZone")) $("rxZone").focus(); return; }
+  const st = $("rxStatus");
+  if (t.dataset.rxadd) rxOpen(t.dataset.rxadd, t.dataset.rxfrom);
+  else if (t.dataset.rxedit) { const doc = db.docs.find(x => x.id === t.dataset.rxedit); if (doc) rxOpen(doc.pid, "", doc); }
+  else if (t.dataset.rxdel) {
+    /* 지우기는 두 번 눌러야(실수로 지우지 않게) */
+    const id = t.dataset.rxdel;
+    if (rxDelArm !== id) { rxDelArm = id; rxPaint(); setTimeout(() => { if (rxDelArm === id) { rxDelArm = null; rxPaint(); } }, 4000); return; }
+    db.docs = db.docs.filter(x => x.id !== id); rxDelArm = null; save(); rxPaint(); st.textContent = "서류를 지웠습니다."; st.className = "status";
+  }
+  else if (t.dataset.rxtype) { rxSync(); rxEdit.type = t.dataset.rxtype; rxPaint(); }
+  else if (t.dataset.rxdate) { rxSync(); rxEdit.from = t.dataset.rxdate; if (rxEdit.to && rxEdit.to <= rxEdit.from) rxEdit.to = ""; rxPaint(); }
+  else if (t.dataset.rxto) { rxSync(); if (!rxEdit.from || t.dataset.rxto <= rxEdit.from) rxEdit.from = t.dataset.rxto; else rxEdit.to = t.dataset.rxto; rxPaint(); }
+  else if (t.dataset.rxgo) { cur.ym = t.dataset.rxgo; paint(); const card = document.querySelector('[data-rxcard="' + t.dataset.rxp + '"]'); if (card && card.scrollIntoView) card.scrollIntoView({block: "start", behavior: "smooth"}); }
+  else if (t.id === "rxPick") $("rxFile").click();
+  else if (t.id === "rxCancel") { rxEdit = null; rxPaint(); }
+  else if (t.id === "rxSave") {
+    rxSync(); const e2 = rxEdit;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(e2.from || "")) { e2.msg = "서류 날짜를 넣어 주세요."; e2.err = true; rxPaint(); return; }
+    let from = e2.from, to = /^\d{4}-\d{2}-\d{2}$/.test(e2.to || "") ? e2.to : "";
+    if (to && to < from) [from, to] = [to, from];
+    if (to === from) to = "";
+    const doc = {id: e2.id || uid(), pid: e2.pid, type: e2.type || "처방전", from, to, place: String(e2.place || "").trim(), memo: String(e2.memo || "").trim()};
+    const i = db.docs.findIndex(x => x.id === doc.id); if (i >= 0) db.docs[i] = doc; else db.docs.push(doc);
+    rxEdit = null; save(); rxPaint();
+    const ds = rxDocState(doc, rxAllSick(doc.pid));
+    st.textContent = (person(doc.pid) || {}).name + " 님 " + doc.type + " " + rxDocDate(doc) + " 서류를 저장했습니다. " + (ds.ok ? "병가 날짜와 맞습니다." : "병가 없는 날의 서류입니다" + (ds.near ? "(가까운 병가 " + rxMD(ds.near) + ", " + ds.gap + "일 차이)." : "."));
+    st.className = "status" + (ds.ok ? "" : " err");
+  }
+});
+$("rxPanel").addEventListener("input", e => { if (e.target.closest("#rxForm")) rxSync(); });
+$("rxPanel").addEventListener("change", e => { if (e.target.id === "rxFile") { const f = e.target.files[0]; e.target.value = ""; if (f) rxReadDoc(f); } });
+["dragenter","dragover"].forEach(ev => $("rxPanel").addEventListener(ev, e => { const z = e.target.closest && e.target.closest("#rxZone"); if (z) { e.preventDefault(); z.classList.add("over"); } }));
+$("rxPanel").addEventListener("dragleave", e => { const z = e.target.closest && e.target.closest("#rxZone"); if (z) z.classList.remove("over"); });
+$("rxPanel").addEventListener("drop", e => { const z = e.target.closest && e.target.closest("#rxZone"); if (!z) return; e.preventDefault(); z.classList.remove("over"); const f = [...(e.dataTransfer && e.dataTransfer.files || [])][0]; if (f) rxReadDoc(f); });
+$("rxWho").addEventListener("change", e => { db.ui.rxWho = e.target.value; rxPaint(); save(); });
+/* 처방전 화면에서 붙여 넣은 사진: 서류 칸이 열려 있으면 그 칸으로. 요원을 골라 두었거나 한 명뿐이면 그 요원 칸을 열어 줌 */
+function rxPaste(file){
+  if (!rxEdit) {
+    const only = db.ui.rxWho && person(db.ui.rxWho) ? db.ui.rxWho : (db.people.length === 1 ? db.people[0].id : "");
+    if (!only) { $("rxStatus").textContent = "먼저 서류를 넣을 요원의 [+ 서류 넣기]를 누른 뒤 붙여 넣어 주세요."; $("rxStatus").className = "status err"; return; }
+    rxOpen(only, "");
+  }
+  rxReadDoc(file);
+}
+/* 서류 사진 글자 읽기: 캡처 읽기와 같은 도구(tesseract, 이 컴퓨터 안).
+   서류는 표 칸(회색 머리·검은 선) 안의 날짜를 잘 못 읽어서: 키운 뒤 종이 밝기에 맞춰 흑백으로 바꾸고, 표의 긴 가로·세로 선을 지움
+   (가짜 처방전·진단서·진료확인서·소견서, 흐리게 줄인 사진으로 시험해 종류와 날짜를 모두 읽음. 선을 지우기 전에는 표 안 날짜를 놓침) */
+async function rxOcrText(file){
+  const w = await loadOCR(), url = URL.createObjectURL(file);
+  try {
+    const im = new Image(); im.src = url; await im.decode();
+    const S = Math.max(1, Math.min(3, 2400 / im.naturalWidth));
+    const c = document.createElement("canvas"), W = c.width = Math.round(im.naturalWidth * S), H = c.height = Math.round(im.naturalHeight * S);
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H), p = d.data, g = new Uint8ClampedArray(W * H), hist = new Array(256).fill(0);
+    for (let i = 0, j = 0; i < p.length; i += 4, j++) { g[j] = 0.299 * p[i] + 0.587 * p[i+1] + 0.114 * p[i+2]; hist[g[j]]++; }
+    let bg = 0; for (let v = 0; v < 256; v++) if (hist[v] > hist[bg]) bg = v;
+    const th = Math.max(90, bg - 60);
+    for (let j = 0; j < g.length; j++) g[j] = g[j] < th ? 0 : 255;
+    const L = Math.max(200, Math.round(W * 0.12)), LV = Math.max(150, Math.round(H * 0.08));
+    for (let y = 0; y < H; y++) { let run = 0; for (let xx = 0; xx <= W; xx++) { if (xx < W && !g[y * W + xx]) run++; else { if (run >= L) for (let k = xx - run; k < xx; k++) g[y * W + k] = 255; run = 0; } } }
+    for (let xx = 0; xx < W; xx++) { let run = 0; for (let y = 0; y <= H; y++) { if (y < H && !g[y * W + xx]) run++; else { if (run >= LV) for (let k = y - run; k < y; k++) g[k * W + xx] = 255; run = 0; } } }
+    for (let i = 0, j = 0; i < p.length; i += 4, j++) p[i] = p[i+1] = p[i+2] = g[j];
+    x.putImageData(d, 0, 0);
+    const r = await w.recognize(c);
+    return r.data.text || "";
+  } finally { URL.revokeObjectURL(url); }
+}
+/* 읽은 글에서 서류 종류와 날짜 찾기. 생년월일 같은 오래된 날짜는 뺌(올해 앞뒤 2년만). "날짜~날짜", "날짜부터 날짜까지"는 기간 */
+function rxParseDoc(text, pid){
+  const flat = String(text || "").replace(/\s+/g, "");
+  let type = "", at = Infinity;
+  [["진료확인서", /진료확인서|통원확인서|진료사실확인/], ["진단서", /진단서/], ["소견서", /소견서/], ["처방전", /처방전/]].forEach(([t, re]) => { const i = flat.search(re); if (i >= 0 && i < at) { at = i; type = t; } });
+  const fixed = flat.replace(/(?<=\d)[OoㅇD]|[Oo](?=\d)/g, "0").replace(/(?<=\d)[lI|ㅣ]|[lI|ㅣ](?=\d)/g, "1");
+  const re = /(20\d{2})[.\-\/년](\d{1,2})[.\-\/월](\d{1,2})/g, nowY = new Date().getFullYear(), found = [];
+  let m;
+  while ((m = re.exec(fixed))) {
+    const y = +m[1], mo = +m[2], d = +m[3];
+    if (y < nowY - 2 || y > nowY + 1 || mo < 1 || mo > 12 || d < 1 || new Date(y, mo - 1, d).getDate() !== d) continue;
+    found.push({iso: y + "-" + pad(mo) + "-" + pad(d), at: m.index, len: m[0].length});
+  }
+  const dates = [...new Set(found.map(x => x.iso))].sort();
+  let from = "", to = "";
+  for (let i = 0; i + 1 < found.length; i++) {
+    const mid = fixed.slice(found[i].at + found[i].len, found[i + 1].at);
+    if (found[i + 1].iso > found[i].iso && mid.length <= 6 && /^[일.]?(~|∼|～|-|부터)/.test(mid)) { from = found[i].iso; to = found[i + 1].iso; break; }
+  }
+  if (!from) { const sick = rxAllSick(pid); from = dates.find(iso => sick.includes(iso)) || dates[dates.length - 1] || ""; }
+  return {type, dates, from, to};
+}
+async function rxReadDoc(file){
+  if (!rxEdit) return;
+  rxSync();
+  if (!file || !/^image\//.test(file.type)) { rxEdit.msg = "사진(그림 파일)만 읽을 수 있습니다. PDF 서류는 날짜를 직접 넣어 주세요."; rxEdit.err = true; rxPaint(); return; }
+  const mine = rxEdit;
+  mine.msg = "서류 글자를 읽는 중… (처음 한 번은 글자 인식 도구를 내려받느라 10~20초)"; mine.err = false; rxPaint();
+  try {
+    const got = rxParseDoc(await rxOcrText(file), mine.pid);
+    if (rxEdit !== mine) return;
+    rxSync();
+    if (got.type) mine.type = got.type;
+    if (got.from) mine.from = got.from;
+    mine.to = got.to || "";
+    const chips = got.dates.map(iso => '<span class="row" style="gap:2px"><button type="button" class="sm" data-rxdate="' + iso + '" title="날짜 칸에 넣기">' + fmtIso(iso) + '</button><button type="button" class="sm" data-rxto="' + iso + '" title="끝 날짜 칸에 넣기" aria-label="' + fmtIso(iso) + ' 끝 날짜로">~</button></span>').join("");
+    mine.msg = got.dates.length
+      ? '<span>읽은 날짜' + (got.type ? '(' + got.type + ')' : '') + ': 누르면 날짜 칸에, ~를 누르면 끝 날짜 칸에 들어갑니다.</span>' + chips + '<span class="muted">맞는지 확인하고 저장하세요.</span>'
+      : '서류에서 날짜를 찾지 못했습니다' + (got.type ? '(' + got.type + '로 보임)' : '') + '. 날짜를 직접 넣어 주세요.';
+    mine.err = !got.dates.length;
+  } catch (e) {
+    if (rxEdit !== mine) return;
+    mine.msg = e && e.message === "load" ? "글자 인식 도구를 불러오지 못했습니다. 인터넷 연결을 확인하거나 날짜를 직접 넣어 주세요." : "사진을 읽지 못했습니다. 날짜를 직접 넣어 주세요.";
+    mine.err = true;
+  }
+  rxPaint();
+}
+
 function paint(){
   const people = attendancePeople(cur.ym);
   if (!people.some(p => p.id === cur.pid)) cur.pid = people[0]?.id || "";
   db.ui.ym = cur.ym; db.ui.pid = cur.pid;
   $("month").value = cur.ym;
-  paintChips(people); paintPerson(); calPaint(); paintAll(); paintObs(); svPaint(); save();
+  paintChips(people); paintPerson(); calPaint(); rxPaint(); paintAll(); paintObs(); svPaint(); save();
 }
 
 /* ---------- 요원 화면 이벤트 ---------- */
@@ -925,6 +1181,7 @@ $("person").addEventListener("click", async e => {
   else if (id === "delYes") {
     db.people = db.people.filter(x => x.id !== p.id);
     Object.values(db.months).forEach(mo => { delete mo[p.id]; });
+    db.docs = db.docs.filter(x => x.pid !== p.id);
     cur.pid = ""; paint();
   }
   else if (id === "delNo") paintPerson();
@@ -2390,6 +2647,8 @@ $("person").addEventListener("drop", e => { const z = e.target.closest && e.targ
    표·글자 붙여넣기는 읽지 않음('한꺼번에 넣기'는 2026-12-01 사용자 요청으로 뺌: 여러 요원 표·엑셀·여러 그림·Claude판 종이 스캔 읽기) */
 document.addEventListener("paste", e => {
   const t = e.target, inZone = !!(t && t.closest && t.closest("#pzone"));
+  /* 처방전 화면: 붙여 넣은 그림은 서류 사진으로 날짜 읽기(서류 칸의 글자 칸에 있어도) */
+  if (curView() === "rx") { const img = [...(e.clipboardData && e.clipboardData.items || [])].find(it => it.kind === "file" && /^image\//.test(it.type)); if (img) { e.preventDefault(); rxPaste(img.getAsFile()); return; } }
   if (!inZone && t && t.closest && t.closest("input,textarea,select,[contenteditable]")) return;
   const fs = [...(e.clipboardData && e.clipboardData.items || [])].filter(it => it.kind === "file" && /^image\//.test(it.type)).map(it => it.getAsFile());
   if (curView() === "sv" && fs.length) { e.preventDefault(); svReadCapture(fs[0]); return; }
