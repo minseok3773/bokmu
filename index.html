@@ -904,10 +904,11 @@ $("calWho").addEventListener("change", e => { db.ui.calWho = e.target.value; cal
 
 /* ---------- 처방전: 병가 서류 대조 ----------
    2026-12-06 사용자 요청 "병가를 사용하면 필요한 게 처방전, 진단서, 소견서, 진료확인서야 … 병가를 사용한 날짜와 병가에 필요한 서류 날짜가 맞는지 대조하는 기능을 왼쪽에 처방전이라는 기능을 넣어줘".
+   같은 날 "병가에 처방전 볼 때 진료비 영수증도 넣어줘": 서류 종류에 진료비 영수증(사진 읽기는 진료비 계산서·영수증, 약국의 약제비 영수증도 이 종류로 봄).
    요원 달력의 병가·공무상병가 날(daysOf: 소집해제 반영)과 넣은 서류(종류·날짜·기간)를 날짜로 맞춰 봄.
    병가는 이어진 날(사이 주말·공휴일 포함)을 한 묶음으로 보고, 날마다 그 날짜를 덮는 서류가 있는지 봄. 서류 쪽에서는 병가 없는 날에 걸린 서류를 찾음.
    서류는 db.docs에 종류·날짜·병원·메모만 저장. 서류 사진은 이 컴퓨터 안에서 글자만 읽어 날짜 칸을 채우고 저장하지 않음(진료 서류는 민감한 개인정보) */
-const RX_TYPES = ["처방전","진단서","소견서","진료확인서","기타"];
+const RX_TYPES = ["처방전","진단서","소견서","진료확인서","진료비 영수증","기타"];
 const RX_SICK = {병가:"병가", 공병:"공무상병가"};
 let rxEdit = null, rxDelArm = null;
 const rxDocs = pid => db.docs.filter(x => x.pid === pid).sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : 0);
@@ -1056,7 +1057,7 @@ function rxPaste(file){
 }
 /* 서류 사진 글자 읽기: 캡처 읽기와 같은 도구(tesseract, 이 컴퓨터 안).
    서류는 표 칸(회색 머리·검은 선) 안의 날짜를 잘 못 읽어서: 키운 뒤 종이 밝기에 맞춰 흑백으로 바꾸고, 표의 긴 가로·세로 선을 지움
-   (가짜 처방전·진단서·진료확인서·소견서, 흐리게 줄인 사진으로 시험해 종류와 날짜를 모두 읽음. 선을 지우기 전에는 표 안 날짜를 놓침) */
+   (가짜 처방전·진단서·진료확인서·소견서·진료비 영수증(외래·입원·약국·감열지), 흐리게 줄인 사진으로 시험해 종류와 날짜를 모두 읽음. 선을 지우기 전에는 표 안 날짜를 놓침) */
 async function rxOcrText(file){
   const w = await loadOCR(), url = URL.createObjectURL(file);
   try {
@@ -1082,7 +1083,7 @@ async function rxOcrText(file){
 function rxParseDoc(text, pid){
   const flat = String(text || "").replace(/\s+/g, "");
   let type = "", at = Infinity;
-  [["진료확인서", /진료확인서|통원확인서|진료사실확인/], ["진단서", /진단서/], ["소견서", /소견서/], ["처방전", /처방전/]].forEach(([t, re]) => { const i = flat.search(re); if (i >= 0 && i < at) { at = i; type = t; } });
+  [["진료확인서", /진료확인서|통원확인서|진료사실확인/], ["진단서", /진단서/], ["소견서", /소견서/], ["처방전", /처방전/], ["진료비 영수증", /진료비(계산서|영수증)|영수증/]].forEach(([t, re]) => { const i = flat.search(re); if (i >= 0 && i < at) { at = i; type = t; } });
   const fixed = flat.replace(/(?<=\d)[OoㅇD]|[Oo](?=\d)/g, "0").replace(/(?<=\d)[lI|ㅣ]|[lI|ㅣ](?=\d)/g, "1");
   const re = /(20\d{2})[.\-\/년](\d{1,2})[.\-\/월](\d{1,2})/g, nowY = new Date().getFullYear(), found = [];
   let m;
