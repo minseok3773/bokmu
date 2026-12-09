@@ -522,7 +522,7 @@ function norm(d){
   d.people = Array.isArray(d.people) ? d.people.filter(p => p && p.id) : [];
   d.months = d.months && typeof d.months === "object" ? d.months : {};
   d.ui = d.ui && typeof d.ui === "object" ? d.ui : {};
-  /* 관찰일지(2026-11-27 추가): 날짜별 {org, writer, rows:{요원id:{skip, by:{달력상태:{dept,tin,tout,work,note}}}}} — 고친 칸만 저장. 예전 기록에는 없으므로 빈 것으로 채움(예전 모양은 migrateObs가 옮김) */
+  /* 관찰일지(2026-11-27 추가): 날짜별 {org, writer, rows:{요원id:{skip, note, by:{달력상태:{dept,tin,tout,work,note}}}}} — 고친 칸만 저장(note: 특이사항에 쓴 글, 상태와 상관없이 하나. 2026-12-09). 예전 기록에는 없으므로 빈 것으로 채움(예전 모양은 migrateObs가 옮김) */
   d.obs = d.obs && typeof d.obs === "object" ? d.obs : {};
   /* 실태조사서(2026-11-30 추가): 주소·전화·담당자 등 {SV_DEF}. 예전 기록에는 없으므로 기본값으로 채움. 요원별 소집일자는 요원의 start */
   d.survey = Object.assign({}, SV_DEF, d.survey && typeof d.survey === "object" ? d.survey : {});
@@ -1365,7 +1365,8 @@ const OBS_PART = {지각:"지각", 조퇴:"조퇴", 외출:"외출"};
 /* 휴가인 날 배치부서 칸: 사용자 한 달치 관찰일지(한글 파일)에서 43번 중 42번 이렇게 적음 */
 const OBS_DEPT = {연가:"연가", 병가:"병가", 공병:"공가", 특휴:"특휴", 교육:"교육", 결근:"결근", 휴일:"휴일"};
 /* 관찰일지에서 고친 칸은 그날 달력 상태별로 따로 기억함(출근 쪽 상태는 하나로 봄).
-   그래서 달력을 연가·병가 등으로 바꾸면 그 상태의 값(출근·퇴근 "-", 휴가 이름)이 나오고, 다시 출근으로 바꾸면 예전에 적은 값이 돌아옴 */
+   그래서 달력을 연가·병가 등으로 바꾸면 그 상태의 값(출근·퇴근 "-", 휴가 이름)이 나오고, 다시 출근으로 바꾸면 예전에 적은 값이 돌아옴.
+   다만 특이사항에 직접 쓴 글은 달력이 바뀌어도 그대로 보여 줌(obsBase, 2026-12-09) */
 const OBS_WORK = new Set(["출근","예정","확인","지각","조퇴","외출"]);
 function obsGrp(code){ return OBS_WORK.has(code) ? "work" : code; }
 const OBS_FOOT = "※ 특이사항 및 관찰 내용에는 근무태도, 대인관계, 안전사고 유무 등을 구체적으로 기입함.";
@@ -1436,17 +1437,33 @@ function obsLeaveCode(v){
   if (/교육$/.test(t)) return "교육";
   return null;
 }
+/* 미리 써 둔 글 지키기(2026-12-09 사용자 요청 "일일관찰일지에 그날그날 입력을 해 놓은 다음에 월말에 요원별 근태에 캡처 파일 넣으면 내가 미리 작성된 건 삭제 안 되고 그대로 유지되도록"):
+   - 특이사항에 쓴 글은 그날 달력 상태와 상관없이 하나로 기억함(rows[id].note). 월말 캡처로 출근이 병가 등으로 바뀌어도, 다시 출근으로 바뀌어도 마지막에 쓴 글이 그대로 나옴.
+     칸을 비우면 그 상태에서만 비어 있음(by[상태].note = ""; 출근 날 비운 칸 때문에 병가 날 기본 문구까지 비지 않게).
+     2026-12-09 전에 상태별로 저장된 글(by[상태].note)은 지금 상태 것, 없으면 다른 상태에서 쓴 글(빈칸은 빼고 출근 쪽 먼저), 없으면 기본 문구.
+   - 배치부서·근무내용·출근·퇴근은 지금처럼 상태별: 휴가인 날은 휴가 이름과 "-". 다른 상태에서 적은 같은 휴가 이름(예: 교육인 날 "소양교육")은 그대로.
+     적어 둔 값은 지우지 않아 출근으로 돌리면 돌아옴. 출근·근무편성·확인 필요·지각·조퇴·외출은 원래 한 상태라 이들끼리 바뀌면 모든 칸이 그대로 */
+const noteFilled = v => v != null && String(v).trim() !== "";
+function obsBase(p, iso){
+  const base = obsDefault(p, iso), g = obsGrp(base.code), day = obsDayRec(iso), o = (day && day.rows[p.id]) || {};
+  const by = o.by || {}, ov = by[g] || {}, others = Object.keys(by).filter(x => x !== g).sort((x, y) => (y === "work") - (x === "work"));
+  const old = others.find(x => noteFilled(by[x].note));
+  const under = old ? by[old].note : base.note;      /* 이 상태에서 비우거나 쓴 적이 없을 때 */
+  const below = ov.note != null ? ov.note : under;   /* 마지막에 쓴 글이 없을 때 */
+  if (OBS_LEAVE[base.code]) ["dept", "work"].forEach(k => { const hit = others.find(x => by[x][k] != null && obsLeaveCode(by[x][k]) === base.code); if (hit) base[k] = by[hit][k]; });
+  return {base, g, o, ov, under, below};
+}
 function obsRow(p, iso){
-  const base = obsDefault(p, iso), day = obsDayRec(iso), o = (day && day.rows[p.id]) || {};
-  const ov = (o.by && o.by[obsGrp(base.code)]) || {};
+  const {base, o, ov, below} = obsBase(p, iso);
   const out = Object.assign({}, base);
-  ["dept","tin","tout","work","note"].forEach(k => { if (ov[k] != null) out[k] = ov[k]; });
+  ["dept","tin","tout","work"].forEach(k => { if (ov[k] != null) out[k] = ov[k]; });
+  out.note = noteFilled(o.note) ? o.note : below;
   out.lock = (!!OBS_LEAVE[base.code] && base.code !== "휴일") || !!obsLeaveCode(out.work) || !!obsLeaveCode(out.dept);
   if (out.lock) { out.tin = "-"; out.tout = "-"; }
   out.skip = !!o.skip;
   return out;
 }
-/* 예전(2026-11-27판) 저장 모양 {dept,tin,…}을 상태별 {by:{상태:{…}}}로 옮김. 옮길 때의 달력 상태를 그 값의 상태로 봄 */
+/* 예전(2026-11-27판) 저장 모양 {dept,tin,…}을 상태별 {by:{상태:{…}}}로 옮김. 옮길 때의 달력 상태를 그 값의 상태로 봄(특이사항 글은 맨 위 note에 그대로) */
 function migrateObs(){
   Object.keys(db.obs || {}).forEach(iso => {
     const day = db.obs[iso]; if (!day) return;
@@ -1457,7 +1474,9 @@ function migrateObs(){
     if (!day.rows) return;
     Object.keys(day.rows).forEach(pid => {
       const o = day.rows[pid], old = {};
-      ["dept","tin","tout","work","note"].forEach(k => { if (o[k] != null) { old[k] = o[k]; delete o[k]; } });
+      ["dept","tin","tout","work"].forEach(k => { if (o[k] != null) { old[k] = o[k]; delete o[k]; } });
+      /* 특이사항은 상태와 상관없이 맨 위 note에 둠(2026-12-09). 빈칸만 그때 상태 것으로 */
+      if (o.note != null && !noteFilled(o.note)) { old.note = o.note; delete o.note; }
       if (!Object.keys(old).length) return;
       const p = person(pid), g = p ? obsGrp(obsDefault(p, iso).code) : "work";
       o.by = o.by || {}; o.by[g] = Object.assign(old, o.by[g] || {});
@@ -1532,15 +1551,23 @@ function obsCellVal(tr, k){
 }
 function obsSet(pid, k, v){
   const p = person(pid); if (!p) return;
-  const base = obsDefault(p, obsIso), g = obsGrp(base.code);
+  const {base, g, under, below} = obsBase(p, obsIso);
   const day = obsDayRec(obsIso, true), o = day.rows[pid] = day.rows[pid] || {};
+  const tidy = () => { if (o.by && o.by[g] && !Object.keys(o.by[g]).length) delete o.by[g]; if (o.by && !Object.keys(o.by).length) delete o.by; };
   if (k === "skip") { if (v) o.skip = true; else delete o.skip; }
+  else if (k === "note" && noteFilled(v)) {
+    /* 특이사항에 쓴 글은 상태와 상관없이 하나로(이 상태에서 비워 둔 칸은 새 글로 대신). 아래에 보일 글과 같으면 따로 두지 않음 */
+    let low = below;
+    if (o.by && o.by[g] && o.by[g].note != null && !noteFilled(o.by[g].note)) { delete o.by[g].note; tidy(); low = under; }
+    if (v === low) delete o.note; else o.note = v;
+  }
   else {
+    /* 배치부서·근무내용·출근·퇴근, 그리고 특이사항을 비운 것은 그 상태에만. 견주는 값에는 다른 상태에서 이어받은 글도 넣음 */
+    if (k === "note") delete o.note;
     o.by = o.by || {};
     const b = o.by[g] = o.by[g] || {};
-    if (v === base[k]) delete b[k]; else b[k] = v;
-    if (!Object.keys(b).length) delete o.by[g];
-    if (!Object.keys(o.by).length) delete o.by;
+    if (v === (k === "note" ? under : base[k])) delete b[k]; else b[k] = v;
+    tidy();
   }
   if (!Object.keys(o).length) delete day.rows[pid];
   if (!Object.keys(day.rows).length && day.writer == null) delete db.obs[obsIso];
@@ -2622,7 +2649,7 @@ function putForPerson(pid, rs, force){
   for (let d = 1; d <= dim(ym); d++) if (dd[d] === "확인") { const x = r.days.find(z => z.date === ym + "-" + pad(d)); odd.push(d + "일 " + (x ? "‘" + x.kind + "’" : "못 읽음")); }
   setPMsg(pid, '<span class="tag ok">넣음</span> ' + ym.replace("-", "년 ") + "월: " + esc(parts) +
     (chk ? (chk.diffs.length ? ' <span class="tag warn">포털과 다름: ' + esc(chk.diffs.join(", ")) + '</span>' : ' <span class="tag ok">포털과 같음</span>') : "") +
-    (odd.length ? ' <span class="tag warn">확인 필요: ' + esc(odd.slice(0, 5).join(", ")) + (odd.length > 5 ? " 외 " + (odd.length - 5) + "일" : "") + ' (달력 빨간 테두리)</span>' : "") + ' <span class="muted">· 관찰일지에도 반영</span>', false);
+    (odd.length ? ' <span class="tag warn">확인 필요: ' + esc(odd.slice(0, 5).join(", ")) + (odd.length > 5 ? " 외 " + (odd.length - 5) + "일" : "") + ' (달력 빨간 테두리)</span>' : "") + ' <span class="muted">· 관찰일지에도 반영(미리 쓴 특이사항은 그대로)</span>', false);
 }
 async function readForPerson(files){
   const pid = cur.pid, p = person(pid);
