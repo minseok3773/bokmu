@@ -504,12 +504,12 @@ const SV_DEF = {date:"", addr:"", tel:"", fax:"", mgr:"", rank:"", email:"", mob
 /* 한글을 치는 도중에 남은 조각: 자음·모음 낱자(ㄱ~ㅣ)만 있거나 한 글자뿐인 값 */
 function isJamoJunk(v){ const t = String(v || "").trim(); return !!t && (/^[\u1100-\u11FF\u3131-\u318E]+$/.test(t) || t.length === 1); }
 function blank(){
-  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,depts:"1층,2층,3층",works:"1층 사무업무지원,2층 세탁업무 지원,3층 프로그램 보조",obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, survey:Object.assign({}, SV_DEF), docs:[], ui:{}};
+  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,planOut:true,depts:"1층,2층,3층",works:"1층 사무업무지원,2층 세탁업무 지원,3층 프로그램 보조",obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, survey:Object.assign({}, SV_DEF), docs:[], ui:{}};
 }
 function norm(d){
   const b = blank();
   if (!d || typeof d !== "object") return b;
-  const writerSet = !!(d.set && d.set.writerSet), orgSet = !!(d.set && d.set.orgSet);
+  const writerSet = !!(d.set && d.set.writerSet), orgSet = !!(d.set && d.set.orgSet), planOut = !!(d.set && d.set.planOut);
   d.set = Object.assign(b.set, d.set || {});
   /* 작성자 기본값이 생기기 전 기록: 비어 있으면 한 번만 기본값으로 채움(나중에 사용자가 지우면 그대로 둠) */
   if (!writerSet) { if (!d.set.writer) d.set.writer = DEFAULT_WRITER; d.set.writerSet = true; }
@@ -521,6 +521,14 @@ function norm(d){
   if (isJamoJunk(d.set.writer)) d.set.writer = DEFAULT_WRITER;
   d.people = Array.isArray(d.people) ? d.people.filter(p => p && p.id) : [];
   d.months = d.months && typeof d.months === "object" ? d.months : {};
+  /* 근무편성은 출근으로(2026-12-15 사용자 요청 "근무편성으로 나오는 건 출근으로 잡히도록"): 예전에 캡처로 들어온 근무편성 날을 한 번만 출근으로 바꿈.
+     근무편성은 원래 출근일수·교통비에 셌으므로 숫자는 그대로. 바꾼 뒤 달력에서 직접 고른 근무편성은 그대로 둠(백업을 불러올 때도 예전 백업이면 바꿈) */
+  if (!planOut) {
+    Object.values(d.months).forEach(m => { if (m && typeof m === "object") Object.values(m).forEach(r => {
+      if (r && r.days && typeof r.days === "object") Object.keys(r.days).forEach(k => { if (r.days[k] === "예정") r.days[k] = "출근"; });
+    }); });
+    d.set.planOut = true;
+  }
   d.ui = d.ui && typeof d.ui === "object" ? d.ui : {};
   /* 관찰일지(2026-11-27 추가): 날짜별 {org, writer, rows:{요원id:{skip, note, by:{달력상태:{dept,tin,tout,work,note}}}}} — 고친 칸만 저장(note: 특이사항에 쓴 글, 상태와 상관없이 하나. 2026-12-09). 예전 기록에는 없으므로 빈 것으로 채움(예전 모양은 migrateObs가 옮김) */
   d.obs = d.obs && typeof d.obs === "object" ? d.obs : {};
@@ -2213,7 +2221,8 @@ function mapKind(t){
   if (/조퇴/.test(t)) return "조퇴";
   if (/외출/.test(t)) return "외출";
   if (/무단|결근|이탈/.test(t)) return "결근";
-  if (/편성|예정/.test(t)) return "예정";
+  /* 포털의 근무편성(앞으로 할 날)은 출근으로 넣음(2026-12-15 사용자 요청 "근무편성으로 나오는 건 출근으로 잡히도록") */
+  if (/편성|예정/.test(t)) return "출근";
   if (/휴일|공휴|휴무/.test(t)) return "휴일";
   if (/출근|정상|야간|근무/.test(t)) return "출근";
   return "확인";
