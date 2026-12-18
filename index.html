@@ -92,6 +92,9 @@ button:disabled{opacity:.5;cursor:default}
 .tag.warn{color:var(--warn);border-color:currentColor}
 .status{font-size:13px;color:var(--muted);min-height:1.2em}
 .status.err{color:var(--warn)}
+/* 자동 백업이 멈췄을 때 맨 위 띠(2026-12-18) */
+#abBar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;background:var(--s-late);color:var(--s-late-ink);border:1px solid currentColor;border-radius:8px;padding:10px 14px;font-size:14px}
+#abBar span{flex:1 1 260px;min-width:0}
 
 #pzone,#svZone{border:2px dashed var(--accent);background:var(--s-leave);color:var(--ink);border-radius:8px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;cursor:text}
 #pzone:focus,#svZone:focus{outline:3px solid var(--accent);outline-offset:2px}
@@ -335,6 +338,7 @@ details[open] > summary{margin-bottom:10px}
   <button type="button" data-view="set">기본값·백업·바탕화면</button>
 </nav>
 <div class="wrap">
+  <div id="abBar" role="status" hidden><span id="abBarText"></span><button type="button" class="pri" id="abGo">이어서 저장</button></div>
   <header id="topBar">
     <div class="row" id="ymRow">
       <label class="muted" for="month">복무 연월</label>
@@ -513,6 +517,15 @@ details[open] > summary{margin-bottom:10px}
       <input type="file" id="bkFile" accept=".json,application/json" hidden>
       <span class="status" id="bkStatus"></span>
     </div>
+    <div class="row" id="abRow">
+      <strong style="font-size:14px">자동 백업</strong>
+      <span class="tag" id="abTag">꺼짐</span>
+      <button type="button" class="pri" id="abOn">자동 백업 켜기</button>
+      <button type="button" id="abNow" hidden>지금 저장</button>
+      <button type="button" id="abOff" hidden>끄기</button>
+      <span class="status" id="abState"></span>
+    </div>
+    <div class="muted" id="abHow"></div>
     <div class="row" id="deskRow">
       <strong style="font-size:14px">바탕화면에서 열기</strong>
       <button type="button" class="pri" id="installBtn" hidden>바탕화면에 설치</button>
@@ -631,11 +644,14 @@ function norm(d){
 let db = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) db = norm(JSON.parse(raw)); } catch (e) {}
 let saveT = 0;
-function saveNow(){ clearTimeout(saveT); saveT = 0; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} }
+/* 자동 백업 상태(아래 '자동 백업'). saveNow가 부르므로 여기서 만듦
+   h 파일 손잡이, perm 허락(granted|prompt|denied), at 마지막 저장, sig 마지막에 저장한 내용 표, paused 백업을 불러와 멈춤, err 마지막 오류 */
+const ab = {h: null, name: "", perm: "", at: "", sig: "", paused: false, err: "", n: 0, ph: 0, man: "", t: 0, busy: false, again: false, since: 0, last: 0, retry: 0, go: ""};
+function saveNow(){ clearTimeout(saveT); saveT = 0; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} abSchedule(); }
 function save(){ clearTimeout(saveT); saveT = setTimeout(saveNow, 200); }
-/* 창을 닫거나 다른 창으로 갈 때 남은 저장을 바로 함 */
-addEventListener("pagehide", () => { if (saveT) saveNow(); });
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && saveT) saveNow(); });
+/* 창을 닫거나 다른 창으로 갈 때 남은 저장을 바로 함(자동 백업 파일도) */
+addEventListener("pagehide", () => { if (saveT) saveNow(); abFlush(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (saveT) saveNow(); abFlush(); } });
 
 const now = new Date();
 let cur = { ym: db.ui.ym || (now.getFullYear()+"-"+pad(now.getMonth()+1)), pid: db.ui.pid || "" };
@@ -2533,9 +2549,9 @@ async function eduHwpxSave(yms){
 const eduYear = () => Array.from({length: 12}, (_, i) => ymParts(cur.ym)[0] + "-" + pad(i + 1));
 
 /* ----- 백업: 사진도 함께(글자로 바꿔 넣음) ----- */
-async function eduBackupPhotos(){
-  const out = {};
-  for (const ym of Object.keys(db.edu.m)) for (const ph of db.edu.m[ym].photos) {
+async function eduBackupPhotos(d){
+  const out = {}, E = (d || db).edu.m;
+  for (const ym of Object.keys(E)) for (const ph of E[ym].photos) {
     const r = await phGet(ph.id);
     if (r && r.blob) out[ph.id] = {ym, w: ph.w, h: ph.h, taken: r.taken || "", name: r.name || "", at: r.at || "", data: await blobToData(r.blob)};
   }
@@ -2956,10 +2972,15 @@ $("svHwpx").addEventListener("click", async () => {
 /* 교육일지 사진(IndexedDB)도 백업 파일에 함께(eduPhotos: 사진 id → {ym, w, h, taken, name, at, data(글자로 바꾼 사진)}) */
 $("bkSave").addEventListener("click", async () => {
   const st = $("bkStatus");
+  abPersist();
   let out = db, n = 0;
   try { const ph = await eduBackupPhotos(); n = Object.keys(ph).length; if (n) out = Object.assign({}, db, {eduPhotos: ph}); } catch (e) {}
   await saveFile("복무상황부_백업_" + new Date().toISOString().slice(0,10) + ".json", JSON.stringify(out, null, 1), "application/json", st);
-  if (n && !/err/.test(st.className)) st.textContent += " (교육사진 " + n + "장 포함)";
+  if (!/err/.test(st.className)) {
+    if (n) st.textContent += " (교육사진 " + n + "장 포함)";
+    /* 자동 백업이 꺼져 있을 때 '마지막으로 백업 파일을 저장한 때'로 보여 줌 */
+    ab.man = new Date().toISOString(); abKv("manual", ab.man).catch(() => {}); abPaint();
+  }
 });
 $("bkLoad").addEventListener("click", () => $("bkFile").click());
 $("bkFile").addEventListener("change", async e => {
@@ -2969,15 +2990,228 @@ $("bkFile").addEventListener("change", async e => {
     if (!d || !Array.isArray(d.people) || !d.months) throw 0;
     const ph = d.eduPhotos && typeof d.eduPhotos === "object" ? d.eduPhotos : null;
     delete d.eduPhotos;
+    /* 자동 백업이 켜져 있으면 멈춤: 잘못 고른 옛 백업이 새 자동 백업 파일을 덮지 않게(맨 위 띠의 '이어서 저장'으로 다시 씀) */
+    const paused = abPause();
     db = norm(d); migrateObs(); cur.pid = ""; paintSet(); paint();
-    $("bkStatus").textContent = "백업을 불러왔습니다 (요원 " + db.people.length + "명)."; $("bkStatus").className = "status";
-    /* 교육일지 사진: 백업에 든 사진을 되살리고, 불러온 기록에 없는 사진은 지움 */
+    const tail = paused ? " 자동 백업은 잠시 멈췄습니다. 이 내용으로 자동 백업 파일을 바꾸려면 맨 위 ‘이어서 저장’을 누르세요." : "";
+    $("bkStatus").textContent = "백업을 불러왔습니다 (요원 " + db.people.length + "명)." + tail; $("bkStatus").className = "status";
+    /* 교육일지 사진: 백업에 든 사진을 되살리고, 불러온 기록에 없는 사진은 지움(자동 백업은 이것이 끝난 뒤에 씀) */
     let n = 0;
-    try { if (ph) n = await eduRestorePhotos(ph); await eduPrune(); } catch (err2) {}
+    abWait = (async () => { try { if (ph) n = await eduRestorePhotos(ph); await eduPrune(); } catch (err2) {} })();
+    await abWait; abWait = null;
     eduPaint();
-    if (n) $("bkStatus").textContent = "백업을 불러왔습니다 (요원 " + db.people.length + "명, 교육사진 " + n + "장).";
+    if (n) $("bkStatus").textContent = "백업을 불러왔습니다 (요원 " + db.people.length + "명, 교육사진 " + n + "장)." + tail;
   } catch (err) { $("bkStatus").textContent = "이 파일은 복무상황부 백업이 아닙니다."; $("bkStatus").className = "status err"; }
 });
+
+/* ---------- 자동 백업 (2026-12-18 사용자 요청 "브라우저에 자동으로 저장되도록 해줘") ----------
+   기록은 원래 고칠 때마다 이 브라우저(localStorage bokmu.v1, 교육사진은 IndexedDB)에 저절로 저장됨.
+   브라우저 기록이 지워질 때를 대비해, 켜 두면 이 컴퓨터에서 고른 파일 하나에 '백업 파일 저장'과 같은 내용(교육사진 포함)을
+   고친 뒤 몇 초 지나 저절로 덮어씀(엣지·크롬의 File System Access API, 쓰기는 다 쓴 뒤 한 번에 바뀌어 반쯤 쓴 파일이 남지 않음).
+   서버로 보내지 않음. 파일 손잡이는 IndexedDB bokmu-auto(kv)의 "file"에 둠(교육사진 DB와 따로).
+   다음에 열 때 허락이 풀려 있으면 맨 위 띠의 '이어서 저장'으로 다시 허락받음(허락 창은 단추를 눌러야만 뜸).
+   기록이 비어 있으면 쓰지 않음(기록이 지워진 브라우저가 좋은 백업을 덮지 않게).
+   백업을 불러오면 멈추고 띠로 물음(잘못 고른 옛 백업이 새 자동 백업 파일을 덮지 않게). */
+const AB_SUP = typeof window.showSaveFilePicker === "function" && !window.claude;
+const AB_NAME = "복무상황부_자동백업.json";
+const AB_WAIT = 5000, AB_GAP = 20000, AB_MAX = 60000, AB_RETRY = 60000;
+let abDbP = null, abWait = null;
+function abDb(){
+  if (!abDbP) abDbP = new Promise((res, rej) => {
+    let q;
+    try { q = indexedDB.open("bokmu-auto", 1); } catch (e) { rej(e); return; }
+    q.onupgradeneeded = () => { if (!q.result.objectStoreNames.contains("kv")) q.result.createObjectStore("kv"); };
+    q.onsuccess = () => res(q.result);
+    q.onerror = () => rej(q.error || new Error("idb"));
+    q.onblocked = () => rej(new Error("idb"));
+  });
+  return abDbP;
+}
+/* 읽기(val 없음)·쓰기·지우기(val = null) */
+async function abKv(key, val){
+  const d = await abDb();
+  return new Promise((res, rej) => {
+    const tx = d.transaction("kv", val === undefined ? "readonly" : "readwrite"), st = tx.objectStore("kv");
+    const q = val === undefined ? st.get(key) : val === null ? st.delete(key) : st.put(val, key);
+    let out;
+    q.onsuccess = () => { out = q.result; };
+    tx.oncomplete = () => res(out);
+    tx.onerror = tx.onabort = () => rej(tx.error || new Error("idb"));
+  });
+}
+const abRec = () => ({h: ab.h, name: ab.name, at: ab.at, sig: ab.sig, paused: ab.paused, n: ab.n, ph: ab.ph});
+const abKeep = () => abKv("file", abRec()).catch(() => {});
+/* 저장할 내용이 바뀌었는지 보는 짧은 표(화면 위치 ui는 빼고: 메뉴만 옮겨 다녀서는 다시 쓰지 않게) */
+function abSig(d){
+  const s = JSON.stringify(Object.assign({}, d, {ui: null}));
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return s.length + "." + (h >>> 0).toString(36);
+}
+const abHasData = d => d.people.length > 0 || Object.keys(d.months).length > 0 || Object.keys(d.edu.m).length > 0 || d.docs.length > 0;
+/* 저장 공간이 모자랄 때도 브라우저가 이 기록을 지우지 않게 해 달라고 함(엣지·크롬은 묻지 않고 조용히 정함) */
+function abPersist(){ try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {}); } catch (e) {} }
+const abWhen = iso => { const d = new Date(iso); if (isNaN(d)) return ""; const H = d.getHours(); return (d.getMonth() + 1) + "월 " + d.getDate() + "일 " + (H < 12 ? "오전 " : "오후 ") + ((H + 11) % 12 + 1) + ":" + pad(d.getMinutes()); };
+
+/* 고친 뒤 5초 조용하면 씀. 쓰기 사이는 20초 넘게, 쉬지 않고 고쳐도 1분 안에는 씀 */
+function abSchedule(){
+  if (!ab.h || ab.paused || ab.perm !== "granted" || ab.err === "NotFoundError") return;
+  const now = performance.now();
+  if (!ab.since) ab.since = now;
+  let wait = now - ab.since >= AB_MAX ? 0 : AB_WAIT;
+  if (ab.last) wait = Math.max(wait, AB_GAP - (now - ab.last));
+  clearTimeout(ab.t);
+  ab.t = setTimeout(() => abWrite(), Math.max(0, wait));
+}
+/* 창을 닫거나 다른 창으로 갈 때: 기다리던 쓰기를 바로 함 */
+function abFlush(){ if (ab.t && ab.h && ab.perm === "granted" && !ab.paused) abWrite(); }
+async function abWrite(force){
+  clearTimeout(ab.t); ab.t = 0;
+  if (!ab.h) return false;
+  if (ab.busy) { ab.again = true; return false; }
+  if (ab.paused && !force) return false;
+  const h = ab.h;
+  ab.busy = true;
+  let ok = false;
+  try {
+    if (abWait) await abWait;   /* 백업을 불러오며 교육사진을 되살리는 중이면 끝난 뒤에 */
+    const snap = db;
+    if (!abHasData(snap)) { ab.err = "empty"; ab.since = 0; return false; }
+    const sig = abSig(snap);
+    if (!force && sig === ab.sig && !ab.err) { ab.since = 0; return true; }
+    ab.perm = await h.queryPermission({mode: "readwrite"});
+    if (ab.perm !== "granted") return false;
+    const ph = await eduBackupPhotos(snap), n = Object.keys(ph).length;
+    /* 그사이 백업을 불러왔거나 파일을 바꿨으면 이번 쓰기는 그만둠 */
+    if (snap !== db || h !== ab.h || (ab.paused && !force)) { ab.again = !ab.paused; return false; }
+    const text = JSON.stringify(n ? Object.assign({}, snap, {eduPhotos: ph}) : snap, null, 1);
+    const w = await h.createWritable();
+    try { await w.write(text); await w.close(); }
+    catch (e) { try { await w.abort(); } catch (e2) {} throw e; }
+    Object.assign(ab, {sig, at: new Date().toISOString(), err: "", n: snap.people.length, ph: n, since: 0, retry: 0, last: performance.now()});
+    ok = true;
+    abKeep();
+  } catch (e) {
+    ab.err = (e && e.name) || "Error";
+    ab.last = performance.now();
+    try { ab.perm = await h.queryPermission({mode: "readwrite"}); } catch (e2) {}
+    /* 파일이 잠깐 잠긴 것 같은 오류는 1분 뒤 세 번까지 다시 해 봄 */
+    if (h === ab.h && ab.err !== "NotFoundError" && ab.perm === "granted" && ab.retry < 3) { ab.retry++; clearTimeout(ab.t); ab.t = setTimeout(() => abWrite(true), AB_RETRY); }
+  } finally {
+    ab.busy = false;
+    abPaint();
+    if (ab.again) { ab.again = false; abSchedule(); }
+  }
+  return ok;
+}
+/* 켜기 · 다른 파일로 바꾸기 · 파일 다시 고르기 */
+async function abPick(){
+  if (!AB_SUP) return;
+  abPersist();
+  let h;
+  try {
+    h = await window.showSaveFilePicker({suggestedName: AB_NAME, startIn: "documents", id: "bokmu-auto",
+      types: [{description: "복무상황부 백업 (.json)", accept: {"application/json": [".json"]}}]});
+  } catch (e) {
+    if (e && e.name === "AbortError") abPaint(ab.h ? "파일을 고르지 않아 그대로 두었습니다." : "파일을 고르지 않아 자동 백업을 켜지 않았습니다.");
+    else abPaint("이 컴퓨터에서는 브라우저가 파일에 저장하는 것이 막혀 있어 자동 백업을 켤 수 없습니다. ‘백업 파일 저장’을 가끔 눌러 주세요.", true);
+    return;
+  }
+  const was = !!ab.h;
+  clearTimeout(ab.t);
+  Object.assign(ab, {h, name: h.name || AB_NAME, perm: "granted", paused: false, err: "", sig: "", at: "", n: 0, ph: 0, t: 0, since: 0, last: 0, retry: 0});
+  let kept = true;
+  try { await abKv("file", abRec()); } catch (e) { kept = false; }
+  const ok = await abWrite(true);
+  if (ok) abPaint((was ? "자동 백업 파일을 ‘" + ab.name + "’로 바꾸고 저장했습니다." : "자동 백업을 켰습니다. 지금 내용을 ‘" + ab.name + "’에 저장했고, 앞으로 고친 내용도 몇 초 뒤 저절로 저장됩니다.")
+    + (kept ? "" : " 다만 이 브라우저가 파일을 기억하지 못해, 창을 닫으면 다시 켜야 합니다."), !kept);
+}
+/* '이어서 저장'·'지금 저장'·'다시 저장': 허락이 풀렸으면 다시 허락받고(허락 창은 단추를 눌렀을 때만 뜸) 바로 씀 */
+async function abGo(){
+  if (!ab.h) return;
+  if (ab.go === "pick") return abPick();
+  if (ab.perm !== "granted") {
+    let p = "prompt";
+    try { p = await ab.h.requestPermission({mode: "readwrite"}); } catch (e) {}
+    ab.perm = p;
+    if (p !== "granted") { abPaint("허락하지 않아 자동 백업이 멈춰 있습니다.", true); return; }
+  }
+  if (ab.paused) { ab.paused = false; abKeep(); }
+  ab.err = ""; ab.retry = 0;
+  if (await abWrite(true)) abPaint("자동 백업 파일에 저장했습니다.");
+}
+/* 백업을 불러올 때: 켜져 있으면 멈춤 */
+function abPause(){
+  if (!ab.h) return false;
+  clearTimeout(ab.t); ab.t = 0; ab.since = 0;
+  ab.paused = true; abKeep(); abPaint();
+  return true;
+}
+function abPaint(note, err){
+  const on = !!ab.h, tag = $("abTag"), st = $("abState"), file = "‘" + ab.name + "’";
+  let t = "", how = "", bar = "", warn = false;
+  ab.go = "";
+  if (!AB_SUP) {
+    tag.textContent = "쓸 수 없음"; tag.className = "tag";
+    how = window.claude ? "Claude 안에서는 자동 백업을 쓸 수 없습니다. 웹사이트(" + SITE + ")에서 켜 주세요."
+      : "이 브라우저에서는 자동 백업을 쓸 수 없습니다. 엣지나 크롬 최신판으로 웹사이트(" + SITE + ")를 열면 켤 수 있습니다. 그 전에는 ‘백업 파일 저장’을 가끔 눌러 주세요.";
+  } else if (!on) {
+    tag.textContent = "꺼짐"; tag.className = "tag";
+    how = "켜면 이 컴퓨터에서 고른 파일 하나에 고친 내용과 교육사진이 몇 초 뒤 저절로 저장됩니다(서버로 보내지 않음). 브라우저 기록이 지워져도 ‘백업 불러오기’로 그 파일을 고르면 되살아납니다. 요원 개인정보가 들어 있으니 여러 사람이 같이 쓰는 폴더는 피해 주세요.";
+  } else {
+    if (ab.paused) { t = "백업을 불러와서 멈춤"; bar = "백업을 불러와서 자동 백업을 멈췄습니다. 지금 내용으로 자동 백업 파일(" + file + ")을 바꾸려면 ‘이어서 저장’을 누르세요."; ab.go = "write"; }
+    else if (ab.perm === "denied") { t = "파일에 저장하는 것을 허락하지 않음"; bar = "자동 백업 파일(" + file + ")에 저장하는 것을 허락하지 않아 자동 백업이 멈춰 있습니다. ‘파일 다시 고르기’를 눌러 주세요."; ab.go = "pick"; }
+    else if (ab.perm !== "granted") { t = "다시 허락이 필요함"; bar = "자동 백업이 멈춰 있습니다. ‘이어서 저장’을 누르고, 엣지가 파일 편집을 허용할지 물으면 ‘방문할 때마다 허용’을 골라 주세요."; ab.go = "write"; }
+    else if (ab.err === "NotFoundError") { t = "파일을 찾을 수 없음"; bar = "자동 백업 파일(" + file + ")을 찾을 수 없습니다. 파일을 옮기거나 지웠다면 ‘파일 다시 고르기’를 눌러 주세요."; ab.go = "pick"; }
+    else if (ab.err && ab.err !== "empty") { t = "저장하지 못함"; bar = "자동 백업 파일(" + file + ")에 저장하지 못했습니다. 다른 프로그램이 파일을 열고 있거나 디스크가 가득 찼을 수 있습니다." + (ab.t ? " 1분 뒤 다시 저장해 봅니다." : ""); ab.go = "write"; }
+    warn = !!bar;
+    if (!warn) {
+      t = file + (ab.at ? " · 마지막 저장 " + abWhen(ab.at) + " (요원 " + ab.n + "명" + (ab.ph ? ", 교육사진 " + ab.ph + "장" : "") + ")" : "");
+      if (ab.err === "empty") t += " · 기록이 비어 있어 파일을 그대로 두었습니다";
+    }
+    tag.textContent = warn ? "멈춤" : "켜짐"; tag.className = "tag " + (warn ? "warn" : "ok");
+    how = "고칠 때마다 몇 초 뒤 이 파일에 저절로 덮어씁니다. 다음에 열 때 맨 위에 ‘이어서 저장’이 나오면 누르고, 엣지가 물으면 ‘방문할 때마다 허용’을 고르세요. 그러면 그다음부터는 묻지 않습니다.";
+  }
+  if (!on && ab.man) how += " 마지막으로 ‘백업 파일 저장’을 누른 때: " + abWhen(ab.man) + ".";
+  $("abOn").textContent = on ? "다른 파일로 바꾸기" : "자동 백업 켜기";
+  $("abOn").className = on ? "" : "pri";
+  $("abOn").disabled = !AB_SUP;
+  $("abOff").hidden = !on;
+  $("abNow").hidden = !on || ab.go === "pick";
+  st.textContent = note || t;
+  st.className = "status" + ((note ? err : warn) ? " err" : "");
+  $("abHow").textContent = how;
+  $("abBarText").textContent = bar;
+  $("abGo").textContent = ab.go === "pick" ? "파일 다시 고르기" : ab.err && ab.err !== "empty" && ab.perm === "granted" && !ab.paused ? "다시 저장" : "이어서 저장";
+  $("abBar").hidden = !bar;
+}
+$("abOn").addEventListener("click", () => abPick());
+$("abNow").addEventListener("click", () => abGo());
+$("abGo").addEventListener("click", () => abGo());
+$("abOff").addEventListener("click", async () => {
+  if (ab.t && ab.perm === "granted" && !ab.paused) await abWrite();   /* 기다리던 저장을 마저 하고 끔 */
+  clearTimeout(ab.t);
+  Object.assign(ab, {h: null, name: "", perm: "", at: "", sig: "", paused: false, err: "", n: 0, ph: 0, t: 0, since: 0, last: 0, retry: 0});
+  try { await abKv("file", null); } catch (e) {}
+  abPaint("자동 백업을 껐습니다. 지금까지 저장한 파일은 그대로 있습니다.");
+});
+/* 열 때: 기억해 둔 파일과 허락을 확인 */
+async function abInit(){
+  if (AB_SUP) {
+    abPersist();
+    try {
+      const r = await abKv("file");
+      if (r && r.h) {
+        Object.assign(ab, {h: r.h, name: r.name || r.h.name || AB_NAME, at: r.at || "", sig: r.sig || "", paused: !!r.paused, n: +r.n || 0, ph: +r.ph || 0});
+        try { ab.perm = await r.h.queryPermission({mode: "readwrite"}); } catch (e) { ab.perm = "prompt"; }
+      }
+    } catch (e) {}
+  }
+  try { ab.man = (await abKv("manual")) || ""; } catch (e) {}
+  abPaint();
+  /* 지난번 저장 뒤에 바뀐 것(허락이 없던 동안 고친 것 등)이 있으면 곧 저장 */
+  if (ab.h && ab.perm === "granted" && !ab.paused && abHasData(db) && abSig(db) !== ab.sig) abSchedule();
+}
 
 /* ---------- 사진 읽기 ---------- */
 const PROMPT = [
@@ -3629,6 +3863,7 @@ migrateObs();
 paintSet();
 paint();
 showView(viewOf(location.hash.slice(1)) || curView(), true);
+abInit();
 </script>
 </body>
 </html>
