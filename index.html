@@ -568,7 +568,7 @@ details[open] > summary{margin-bottom:10px}
   <form id="clForm" novalidate>
     <h2 id="clDlgT">웹 저장 로그인</h2>
     <p class="muted" id="clDlgSub" style="margin:0"></p>
-    <label class="f" id="clEmailL">이메일 (아이디)<input type="email" id="clEmail" autocomplete="username" inputmode="email" spellcheck="false"></label>
+    <label class="f" id="clEmailL">아이디<input type="text" id="clEmail" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="80"></label>
     <label class="f" id="clPwL">비밀번호<input type="password" id="clPw" autocomplete="current-password"></label>
     <label class="f" id="clPw2L" hidden>비밀번호 한 번 더<input type="password" id="clPw2" autocomplete="new-password"></label>
     <div class="status" id="clMsg" role="alert"></div>
@@ -3284,7 +3284,7 @@ async function abInit(){
 /* ---------- 웹 저장 (2026-12-22 사용자 요청 "저장하기 기능을 넣고 저장을 하면 웹페이지에 저장되도록 만들어줘", "필요하다면 로그인기능을 만들어") ----------
    며칠 뒤 들어가면 기록이 모두 처음으로 돌아가 있다는 일이 있어(2026-12-22 사용자), 기록을 이 컴퓨터 밖에도 둠:
    선생님이 만든 구글 Firebase 저장 공간(Firestore, Authentication). 서버 코드 없이 Firebase REST로 바로 부름.
-   - 로그인: 이메일·비밀번호. 서버에는 비밀번호를 그대로 보내지 않고 이 브라우저에서 바꾼 값(PBKDF2)만 보냄(clAuthPw).
+   - 로그인: 아이디·비밀번호(아이디는 이메일 꼴로 바꿔 Firebase 이메일/비밀번호 로그인에 씀, CL_ID_DOMAIN). 서버에는 비밀번호를 그대로 보내지 않고 이 브라우저에서 바꾼 값(PBKDF2)만 보냄(clAuthPw).
    - 잠금: 기록과 교육사진은 이 브라우저에서 데이터 열쇠(AES-GCM 256)로 잠근 뒤 올림. 데이터 열쇠는 비밀번호로 만든 열쇠(PBKDF2 60만 번)로
      잠가 함께 둠(wrap). 그래서 Firebase(구글)도 내용을 볼 수 없고, 비밀번호를 잊으면 웹 기록을 열 수 없음(이 브라우저 기록으로 새로 시작).
      데이터 열쇠는 꺼낼 수 없는 열쇠로 이 브라우저 IndexedDB(bokmu-auto의 cloudKey)에만 둠.
@@ -3301,6 +3301,13 @@ const clReady = () => CL_ON && !!cl.uid && !!cl.rt && !!cl.key;
 const clLogged = () => CL_ON && !!cl.uid && !!cl.rt;
 const clTime = iso => { const d = new Date(iso); if (isNaN(d)) return ""; const n = new Date(); return d.toDateString() === n.toDateString() ? abWhen(iso).replace(/^\d+월 \d+일 /, "") : abWhen(iso); };
 const clEmailOk = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+/* 아이디 로그인(2026-12-22 사용자 선택 "아이디·비밀번호"): Firebase는 이메일 꼴만 받으므로 아이디를 '아이디@id.bokmu.invalid'(메일이 가지 않는 주소)로 바꿔 씀.
+   이 규칙(CL_ID_DOMAIN)은 로그인 비밀번호 계산(clAuthPw)에도 들어가므로 절대 바꾸지 않음. '@'를 넣으면 이메일 계정으로 그대로 씀(메일로 비밀번호 새로 정하기 됨) */
+const CL_ID_DOMAIN = "id.bokmu.invalid";
+const clIdOk = s => /^[a-z0-9][a-z0-9._-]{3,19}$/.test(s);
+const clLoginEmail = v => { const s = String(v || "").trim().toLowerCase(); return s.includes("@") ? (clEmailOk(s) ? s : "") : (clIdOk(s) ? s + "@" + CL_ID_DOMAIN : ""); };
+const clIsIdAcct = e => String(e || "").endsWith("@" + CL_ID_DOMAIN);
+const clWho = e => clIsIdAcct(e) ? String(e).slice(0, -(CL_ID_DOMAIN.length + 1)) : String(e || "");
 
 /* ----- 이 브라우저에 두는 로그인 상태(bokmu.cloud: 비밀번호·열쇠는 없음) ----- */
 function clKeep(){
@@ -3639,7 +3646,7 @@ async function clSignIn(email, pw, mode){
     try { j = await clIdt("signInWithPassword", {email, password: apw, returnSecureToken: true}); }
     catch (e) {
       /* '비밀번호를 잊었어요' 메일에서 새 비밀번호를 정하면 서버에는 원래 글자가 저장됨: 한 번 더 해 보고, 되면 바꾼 값으로 고쳐 둠 */
-      if (!/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD/.test(e.code) || pw.length < 6) throw e;
+      if (clIsIdAcct(email) || !/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD/.test(e.code) || pw.length < 6) throw e;
       try { j = await clIdt("signInWithPassword", {email, password: pw, returnSecureToken: true}); } catch (e2) { throw e; }
       try { j = Object.assign({}, j, await clIdt("update", {idToken: j.idToken, password: apw, returnSecureToken: true})); } catch (e3) {}
     }
@@ -3734,14 +3741,14 @@ async function clSave(){
 function clText(e){
   const c = (e && e.code) || "";
   const T = {
-    INVALID_LOGIN_CREDENTIALS: "이메일이나 비밀번호가 맞지 않습니다.", INVALID_PASSWORD: "이메일이나 비밀번호가 맞지 않습니다.", EMAIL_NOT_FOUND: "이메일이나 비밀번호가 맞지 않습니다.",
-    EMAIL_EXISTS: "이미 만든 계정입니다. ‘이미 계정이 있어요 · 로그인’을 눌러 들어가 주세요.",
-    INVALID_EMAIL: "이메일을 바르게 적어 주세요.", MISSING_EMAIL: "이메일을 적어 주세요.",
+    INVALID_LOGIN_CREDENTIALS: "아이디나 비밀번호가 맞지 않습니다.", INVALID_PASSWORD: "아이디나 비밀번호가 맞지 않습니다.", EMAIL_NOT_FOUND: "아이디나 비밀번호가 맞지 않습니다.",
+    EMAIL_EXISTS: "이미 있는 아이디입니다. 선생님이 만든 아이디라면 ‘이미 계정이 있어요 · 로그인’을 눌러 들어가 주세요.",
+    INVALID_EMAIL: "아이디를 바르게 적어 주세요(영어·숫자 4~20자).", MISSING_EMAIL: "아이디를 적어 주세요.",
     TOO_MANY_ATTEMPTS_TRY_LATER: "여러 번 틀려 잠시 막혔습니다. 몇 분 뒤에 다시 해 주세요.",
     USER_DISABLED: "사용이 멈춘 계정입니다. Firebase에서 계정을 확인해 주세요.",
     OPERATION_NOT_ALLOWED: "Firebase에서 이메일/비밀번호 로그인이 꺼져 있습니다.",
     CONFIGURATION_NOT_FOUND: "Firebase에서 Authentication을 아직 시작하지 않았습니다.",
-    ADMIN_ONLY_OPERATION: "새 계정 만들기가 꺼져 있습니다. 이미 만든 계정으로 로그인해 주세요.",
+    ADMIN_ONLY_OPERATION: "새 계정 만들기가 꺼져 있습니다. 이미 만든 아이디로 로그인해 주세요.",
     API_KEY_INVALID: "웹 저장 연결 정보(API 키)가 맞지 않습니다.",
     NET: "인터넷에 연결되지 않아 웹 저장을 하지 못했습니다. 연결을 확인하고 다시 해 주세요.",
     DENIED: "웹 저장 공간이 이 계정을 받아 주지 않습니다(Firestore 보안 규칙을 확인해 주세요).",
@@ -3758,10 +3765,11 @@ function clDlgOpen(mode, msg){
   clMode = mode; clArm = false;
   const up = mode === "up", old = mode === "old";
   $("clDlgT").textContent = up ? "웹 저장 계정 만들기" : old ? "예전 비밀번호 넣기" : "웹 저장 로그인";
-  $("clDlgSub").textContent = up ? "처음 한 번만 만듭니다. 비밀번호를 잊으면 웹에 저장한 기록을 열 수 없으니 꼭 적어 두세요."
+  $("clDlgSub").textContent = up ? "처음 한 번만 만듭니다. 아이디와 비밀번호를 꼭 적어 두세요. 비밀번호를 잊으면 웹에 저장한 기록을 열 수 없습니다."
     : old ? "웹 기록이 예전 비밀번호로 잠겨 있습니다. 예전 비밀번호를 넣으면 열고, 지금 비밀번호로 다시 잠급니다."
     : "로그인하면 고친 내용이 웹에도 저장되고, 다른 컴퓨터나 기록이 지워진 브라우저에서도 그대로 불러옵니다.";
   $("clEmailL").hidden = old; $("clPw2L").hidden = !up;
+  $("clEmailL").firstChild.textContent = up ? "아이디 (영어·숫자 4~20자)" : "아이디";
   $("clPwL").firstChild.textContent = old ? "예전 비밀번호" : up ? "비밀번호 (8자 이상)" : "비밀번호";
   $("clPw").autocomplete = up ? "new-password" : "current-password";
   $("clGo").textContent = up ? "계정 만들고 저장" : old ? "열기" : "로그인";
@@ -3769,7 +3777,7 @@ function clDlgOpen(mode, msg){
   $("clRestart").textContent = abHasData(db) ? "예전 비밀번호를 몰라요 · 이 컴퓨터 기록으로 새로 시작" : "예전 비밀번호를 몰라요 · 빈 기록으로 새로 시작"; $("clRestart").classList.remove("arm");
   $("clToUp").textContent = up ? "이미 계정이 있어요 · 로그인" : "처음이에요 · 계정 만들기";
   $("clForgot").hidden = up;
-  if (cl.email && !$("clEmail").value) $("clEmail").value = cl.email;
+  if (cl.email && !$("clEmail").value) $("clEmail").value = clWho(cl.email);
   $("clPw").value = ""; $("clPw2").value = "";
   clMsg(msg || "", false);
   if (!$("clDlg").open) { try { $("clDlg").showModal(); } catch (e) { $("clDlg").setAttribute("open", ""); } }
@@ -3779,8 +3787,9 @@ function clDlgClose(){ if ($("clDlg").open) $("clDlg").close(); }
 $("clForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (clDlgBusy) return;
-  const email = $("clEmail").value.trim().toLowerCase(), pw = $("clPw").value;
-  if (clMode !== "old" && !clEmailOk(email)) { clMsg("이메일을 바르게 적어 주세요.", true); $("clEmail").focus(); return; }
+  const raw = $("clEmail").value.trim().toLowerCase(), email = clLoginEmail(raw), pw = $("clPw").value;
+  if (clMode !== "old" && !email) { clMsg(raw.includes("@") ? "이메일을 바르게 적어 주세요." : raw ? "아이디는 영어·숫자 4~20자로 적어 주세요(. _ - 도 쓸 수 있음)." : "아이디를 적어 주세요.", true); $("clEmail").focus(); return; }
+  if (clMode !== "old") $("clEmail").value = clWho(email);   /* 적은 그대로가 아니라 실제 아이디(소문자, 앞뒤 빈칸 없음)로 보여 줌 */
   if (!pw) { clMsg("비밀번호를 넣어 주세요.", true); $("clPw").focus(); return; }
   if (clMode === "up") {
     if (pw.length < 8) { clMsg("비밀번호는 8자 이상으로 정해 주세요.", true); $("clPw").focus(); return; }
@@ -3812,8 +3821,10 @@ $("clForm").addEventListener("submit", async e => {
 $("clCancel").addEventListener("click", () => clDlgClose());
 $("clToUp").addEventListener("click", () => clDlgOpen(clMode === "up" ? "in" : "up"));
 $("clForgot").addEventListener("click", async () => {
-  const email = $("clEmail").value.trim().toLowerCase();
-  if (!clEmailOk(email)) { clMsg("먼저 위에 이메일을 적어 주세요.", true); $("clEmail").focus(); return; }
+  const raw = $("clEmail").value.trim().toLowerCase();
+  if (!raw.includes("@")) { clMsg("아이디로 만든 계정은 비밀번호를 새로 정할 수 없습니다. 웹 기록은 비밀번호로 잠겨 있어 비밀번호를 잊으면 열 수 없으니, 기록이 남아 있는 컴퓨터에서 ‘처음이에요 · 계정 만들기’로 새 아이디를 만들어 다시 저장해 주세요.", true); return; }
+  const email = clLoginEmail(raw);
+  if (!email) { clMsg("이메일을 바르게 적어 주세요.", true); $("clEmail").focus(); return; }
   try {
     await clIdt("sendOobCode", {requestType: "PASSWORD_RESET", email});
     clMsg("비밀번호를 새로 정하는 메일을 보냈습니다(그 이메일로 만든 계정이 있을 때만 옵니다). 새 비밀번호로 로그인하면, 웹 기록은 예전 비밀번호를 한 번 넣어야 열립니다. 예전 비밀번호를 모르면 이 컴퓨터 기록으로 새로 시작합니다.");
@@ -3868,9 +3879,9 @@ function clPaint(note, err){
   if ($("clLoad").hidden) { clLoadArm = false; $("clLoad").textContent = "웹 기록 불러오기"; }
   let st = "", stErr = false;
   if (!on) st = window.claude ? "Claude 안에서는 웹 저장을 쓸 수 없습니다." : "웹 저장 공간(구글 Firebase)을 연결하면 켜집니다.";
-  else if (!logged) st = cl.email ? cl.email + " · 로그아웃됨" : "로그인하지 않음";
+  else if (!logged) st = cl.email ? clWho(cl.email) + " · 로그아웃됨" : "로그인하지 않음";
   else if (cl.err) { st = clText(clErr(cl.err)) + (cl.t ? " 1분 뒤 다시 해 봅니다." : ""); stErr = true; }
-  else st = cl.email + (cl.at ? " · 마지막 웹 저장 " + abWhen(cl.at) : "");
+  else st = clWho(cl.email) + (cl.at ? " · 마지막 웹 저장 " + abWhen(cl.at) : "");
   const showNote = cl.note && Date.now() - cl.noteAt < 20000;
   $("clState").textContent = showNote ? cl.note : st;
   $("clState").className = "status" + ((showNote ? cl.noteErr : stErr) ? " err" : "");
