@@ -137,11 +137,12 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--panel);borde
 .st-병가,.st-공병{background:var(--s-sick)} .st-병가 select,.st-공병 select{color:var(--s-sick-ink)}
 .st-특휴{background:var(--s-special)} .st-특휴 select{color:var(--s-special-ink)}
 .st-공가{background:var(--s-special)} .st-공가 select{color:var(--s-special-ink)}
+.st-공시{background:linear-gradient(135deg,var(--s-special) 50%,var(--panel) 50%)} .st-공시 select{color:var(--s-special-ink)}
 .st-반연{background:linear-gradient(135deg,var(--s-leave) 50%,var(--panel) 50%)} .st-반연 select{color:var(--s-leave-ink)}
 .st-반병{background:linear-gradient(135deg,var(--s-sick) 50%,var(--panel) 50%)} .st-반병 select{color:var(--s-sick-ink)}
 /* 특휴 구분: 시설장 특휴는 테두리를 진하게 */
 .day.sp-장{border:2px solid var(--s-special-ink)}
-@media (max-width:760px){.day.sp-장 select,.day.sp-복 select,.st-반연 select,.st-반병 select{font-size:10px;padding:5px 0}.day.sp-장 select{font-size:9px;letter-spacing:-.8px}}
+@media (max-width:760px){.day.sp-장 select,.day.sp-복 select,.st-반연 select,.st-반병 select,.st-공시 select{font-size:10px;padding:5px 0}.day.sp-장 select{font-size:9px;letter-spacing:-.8px}}
 .st-교육{background:var(--s-edu)} .st-교육 select{color:var(--s-edu-ink)}
 .st-지각,.st-조퇴,.st-외출{background:var(--s-late)} .st-지각 select,.st-조퇴 select,.st-외출 select{color:var(--s-late-ink)}
 .st-결근{background:var(--s-bad)} .st-결근 select{color:var(--s-bad-ink)}
@@ -176,7 +177,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--panel);borde
 .k-연가{background:var(--s-leave);color:var(--s-leave-ink)}
 .k-병가,.k-공병{background:var(--s-sick);color:var(--s-sick-ink)}
 .k-특휴{background:var(--s-special);color:var(--s-special-ink)}
-.k-공가{background:var(--s-special);color:var(--s-special-ink)}
+.k-공가,.k-공시{background:var(--s-special);color:var(--s-special-ink)}
 .k-반연{background:var(--s-leave);color:var(--s-leave-ink)}
 .k-반병{background:var(--s-sick);color:var(--s-sick-ink)}
 .cc.sp-장{box-shadow:inset 0 0 0 1.5px var(--s-special-ink)}
@@ -601,12 +602,12 @@ const WEB = !window.claude;
 /* 날짜 상태. 코드 → 화면 이름.
    소집해제(2026-11-30 사용자 요청 "일자를 누르면 나오는 선택화면에서 소집해제도 만들고, 소집해제를 누르면 그다음 일정은 확인 필요가 아닌 아무런 표시도 안 나오게"):
    '해제'를 고른 날부터 근무일이 아니고, 다음 날부터는 daysOf가 '끝'(화면에 아무 표시 없음)으로 돌려줌. 저장된 날짜 기록은 그대로 둠 */
-const CODES = [["출근","출근"],["휴일","휴일"],["연가","연가"],["반연","반일연가"],["병가","병가"],["반병","반일병가"],["공병","공무상병가"],["특휴","특별휴가"],["공가","공가"],["교육","교육"],["지각","지각"],["조퇴","조퇴"],["외출","외출"],["결근","무단결근"],["예정","근무편성"],["확인","확인 필요"],["해제","소집해제"]];
-const SHORT = {반연:"반연가",반병:"반병가",공가:"공가",출근:"출근",휴일:"휴일",연가:"연가",병가:"병가",공병:"공병",특휴:"특휴",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"결근",예정:"예정",확인:"확인",해제:"해제"};
+const CODES = [["출근","출근"],["휴일","휴일"],["연가","연가"],["반연","반일연가"],["병가","병가"],["반병","반일병가"],["공병","공무상병가"],["특휴","특별휴가"],["공가","공가"],["공시","공가(시간)"],["교육","교육"],["지각","지각"],["조퇴","조퇴"],["외출","외출"],["결근","무단결근"],["예정","근무편성"],["확인","확인 필요"],["해제","소집해제"]];
+const SHORT = {공시:"공가(시간)",반연:"반연가",반병:"반병가",공가:"공가",출근:"출근",휴일:"휴일",연가:"연가",병가:"병가",공병:"공병",특휴:"특휴",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"결근",예정:"예정",확인:"확인",해제:"해제"};
 /* 근무상황 표에 줄로 올라가는 상태와 종별 이름 */
-const KIND = {반연:"반일연가",반병:"반일병가",공가:"공가",연가:"연가",병가:"병가",공병:"공무상병가",특휴:"특별휴가",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"무단결근"};
+const KIND = {공시:"공가(시간)",반연:"반일연가",반병:"반일병가",공가:"공가",연가:"연가",병가:"병가",공병:"공무상병가",특휴:"특별휴가",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"무단결근"};
 /* 종이 양식 본인 칸에 미리 적는 글자 (출근한 날은 비워 두고 본인이 서명) */
-const SELF = {반연:"반연가",반병:"반병가",공가:"공가",휴일:"휴일",연가:"연가",병가:"병가",공병:"병가",특휴:"특휴",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"결근",해제:"해제"};
+const SELF = {공시:"공가4h",반연:"반연가",반병:"반병가",공가:"공가",휴일:"휴일",연가:"연가",병가:"병가",공병:"병가",특휴:"특휴",교육:"교육",지각:"지각",조퇴:"조퇴",외출:"외출",결근:"결근",해제:"해제"};
 /* 특휴 구분(2026-12-23 사용자 요청 "특휴를 시설장특휴와 복지시설근무자 특휴도 표시되도록"): 날짜 상태는 '특휴' 그대로 두고(계산이 바뀌지 않게)
    그 달 기록의 sp[날] = "장"(시설장)|"복"(복지시설 근무자)|"-"(구분 없음)에 구분만 둠. 고르지 않은 날은 근무상황 사유를 보고 정함 */
 const SP = {장:{name:"시설장 특휴", cell:"시설장특휴", why:"근무성적 우수", re:/근무\s*(성적\s*)?우수|시설장|포상|송년회|분임/}, 복:{name:"복지시설 근무자 특휴", cell:"복지특휴", why:"사회복지시설 근무자", re:/복지\s*(시설)?\s*근무/}};
@@ -798,8 +799,8 @@ function tally(days, ym){
 function autoCounts(days, ym){
   const c = tally(days, ym);
   return {
-    /* 반일연가·반일병가는 반나절 출근한 날이라 출근에 셈. 공가는 어느 칸에도 세지 않음 */
-    out: c.출근 + c.지각 + c.조퇴 + c.외출 + c.예정 + c.반연 + c.반병,
+    /* 반일연가·반일병가·공가(시간, 4시간)는 반나절 출근한 날이라 출근에 셈. 공가는 어느 칸에도 세지 않음 */
+    out: c.출근 + c.지각 + c.조퇴 + c.외출 + c.예정 + c.반연 + c.반병 + c.공시,
     annual: c.연가 + (db.set.sp ? c.특휴 : 0),
     sick: c.병가 + c.공병,
     edu: c.교육,
@@ -965,7 +966,7 @@ function rowsOf(ym, pid){
     const sp = c === "특휴" ? spOf(ym, pid, d) : "";
     const defReason = sp ? SP[sp].why : (c === "연가" || c === "반연" || c === "특휴") ? db.set.reason : (c === "공병" ? "공무상병가" : "");
     rows.push({key, code:c, kind:KIND[c], sp, s:d, e:end,
-      period: note.p != null ? note.p : (end === d ? fmtD(ym, d) : fmtD(ym, d) + " ~ " + fmtD(ym, end)),
+      period: note.p != null ? note.p : (end === d ? fmtD(ym, d) + (c === "공시" ? " (4시간)" : "") : fmtD(ym, d) + " ~ " + fmtD(ym, end)),
       reason: note.r != null ? note.r : defReason,
       att: note.a != null ? note.a : db.set.att});
     d = end + 1;
@@ -977,7 +978,7 @@ function portalCheck(ym, pid){
   const r = rec(ym, pid); if (!r || !r.portal) return null;
   const p = r.portal, c = tally(daysOf(ym, pid), ym), diffs = [];
   const work = dim(ym) - c.휴일 - (c.해제 || 0) - (c.끝 || 0);
-  const att = c.출근 + c.예정 + c.지각 + c.조퇴 + c.외출 + c.교육 + c.반연 + c.반병;
+  const att = c.출근 + c.예정 + c.지각 + c.조퇴 + c.외출 + c.교육 + c.반연 + c.반병 + c.공시;
   const pairs = [["출근일수", p.workdays, work], ["정상·야간출근", (p.normal||0) + (p.night||0), att], ["연가", p.annual, c.연가], ["병가", p.sick, c.병가], ["병가(공무)", p.sickDuty, c.공병], ["무단결근", p.absent, c.결근], ["특별휴가", p.special, c.특휴]];
   pairs.forEach(([n, a, b]) => { if (a != null && Number(a) !== b) diffs.push(n + " " + a + "≠" + b); });
   return {p, diffs};
@@ -1124,8 +1125,8 @@ function paintSet(){
    월별: 한 달 달력에 요원별 연가·병가 등을 이름 딱지로(평소 출근·근무편성은 빼고). 딱지를 누르면 그 요원 달력(고치는 곳)으로.
    연도별: 열두 달 작은 달력. 여러 요원이면 그날 가장 눈에 띄는 상태 색과 사람 수, 달을 누르면 그 달 월별로.
    아래 표는 그 달·그 해 요원별 합계(날짜별 기록이 있는 달만). 보는 달은 맨 위 '복무 연월'과 함께 움직임 */
-const CAL_SHOW = new Set(["반연","반병","공가","연가","병가","공병","특휴","교육","지각","조퇴","외출","결근","확인","해제"]);
-const CAL_RANK = {반병:6.5, 반연:5.5, 공가:5, 해제:10, 결근:9, 확인:8, 병가:7, 공병:7, 연가:6, 특휴:5, 교육:4, 지각:3, 조퇴:3, 외출:3, 휴일:2, 출근:2};
+const CAL_SHOW = new Set(["공시","반연","반병","공가","연가","병가","공병","특휴","교육","지각","조퇴","외출","결근","확인","해제"]);
+const CAL_RANK = {공시:4.5, 반병:6.5, 반연:5.5, 공가:5, 해제:10, 결근:9, 확인:8, 병가:7, 공병:7, 연가:6, 특휴:5, 교육:4, 지각:3, 조퇴:3, 외출:3, 휴일:2, 출근:2};
 const CAL_COLS = [["연가","연가"],["half","반일연가·반일병가"],["병가","병가"],["공병","공무상병가"],["특휴","특별휴가"],["공가","공가"],["교육","교육"],["late","지각·조퇴·외출"],["결근","무단결근"],["확인","확인 필요"]];
 const CAL_SHORT = {half:"반일", 공가:"공가", 연가:"연가", 병가:"병가", 공병:"공병", 특휴:"특휴", 교육:"교육", late:"지각 등", 결근:"결근", 확인:"확인"};
 const calWork = (ym, d) => !isHoli(ym, d);
@@ -1136,7 +1137,7 @@ function calLabel(c, ym, d, pid){ const sp = c === "특휴" && pid ? spOf(ym, pi
 function calPids(mode){ const w = db.ui.calWho; if (w && person(w)) return [w]; const ym = mode === "year" ? ymParts(cur.ym)[0] + "-01" : cur.ym; return db.people.filter(p => activeIn(p, ym)).map(p => p.id); }
 const calHas = (ym, pid) => !!(rec(ym, pid) || {}).days;
 function ymShift(ym, n){ let [y, m] = ymParts(ym); m += n; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return y + "-" + pad(m); }
-const calCount = (c, k) => k === "half" ? (c.반연 || 0) + (c.반병 || 0) : k === "late" ? (c.지각 || 0) + (c.조퇴 || 0) + (c.외출 || 0) : (c[k] || 0);
+const calCount = (c, k) => k === "half" ? (c.반연 || 0) + (c.반병 || 0) : k === "late" ? (c.지각 || 0) + (c.조퇴 || 0) + (c.외출 || 0) : k === "공가" ? (c.공가 || 0) + (c.공시 || 0) / 2 : (c[k] || 0);
 function calMonthHtml(ym, pids){
   const N = dim(ym), first = wday(ym, 1), today = todayIso(), one = pids.length === 1 ? person(pids[0]) : null;
   const recs = pids.map(pid => ({p: person(pid), days: daysOf(ym, pid), has: calHas(ym, pid)}));
@@ -1713,13 +1714,13 @@ addEventListener("resize", () => comboHide());
    하루 한 장, 요원마다 한 줄: 순번·성명·배치부서·출근·퇴근·근무내용·특이사항 및 관찰내용·작성자(인).
    그날 달력이 연가·병가 등이면 출근·퇴근 "-", 근무내용에 휴가 이름이 자동으로 들어감(사용자 양식처럼 공무상병가는 "공가"). */
 const OBS_LEAVE = {공가:"공가", 연가:"연가", 병가:"병가", 공병:"공가", 특휴:"특별휴가", 교육:"교육", 결근:"무단결근", 휴일:"휴일"};
-const OBS_PART = {반연:"반일연가 사용", 반병:"반일병가 사용", 지각:"지각", 조퇴:"조퇴", 외출:"외출"};
+const OBS_PART = {공시:"공가(4시간) 사용", 반연:"반일연가 사용", 반병:"반일병가 사용", 지각:"지각", 조퇴:"조퇴", 외출:"외출"};
 /* 휴가인 날 배치부서 칸: 사용자 한 달치 관찰일지(한글 파일)에서 43번 중 42번 이렇게 적음 */
 const OBS_DEPT = {공가:"공가", 연가:"연가", 병가:"병가", 공병:"공가", 특휴:"특휴", 교육:"교육", 결근:"결근", 휴일:"휴일"};
 /* 관찰일지에서 고친 칸은 그날 달력 상태별로 따로 기억함(출근 쪽 상태는 하나로 봄).
    그래서 달력을 연가·병가 등으로 바꾸면 그 상태의 값(출근·퇴근 "-", 휴가 이름)이 나오고, 다시 출근으로 바꾸면 예전에 적은 값이 돌아옴.
    다만 특이사항에 직접 쓴 글은 달력이 바뀌어도 그대로 보여 줌(obsBase, 2026-12-09) */
-const OBS_WORK = new Set(["반연","반병","출근","예정","확인","지각","조퇴","외출"]);
+const OBS_WORK = new Set(["공시","반연","반병","출근","예정","확인","지각","조퇴","외출"]);
 function obsGrp(code){ return OBS_WORK.has(code) ? "work" : code; }
 const OBS_FOOT = "※ 특이사항 및 관찰 내용에는 근무태도, 대인관계, 안전사고 유무 등을 구체적으로 기입함.";
 const todayIso = () => { const t = new Date(); return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); };
@@ -2210,7 +2211,7 @@ addEventListener("resize", fitObsPreview);
 let EDU_TPL = null;
 function eduTpl(){ if (!EDU_TPL) EDU_TPL = JSON.parse($("eduTpl").textContent); return EDU_TPL; }
 const EDU_MAX = 4, HU_MM = 7200 / 25.4;
-const EDU_IN = new Set(["반연","반병","출근","지각","조퇴","외출","예정","확인"]);
+const EDU_IN = new Set(["공시","반연","반병","출근","지각","조퇴","외출","예정","확인"]);
 const eduJoin = (a, b) => [String(a || "").trim(), String(b || "").trim()].filter(Boolean).join(" ");
 /* 자리표시 한 번에 바꾸기(넣는 글에 {{…}}가 있어도 다시 바꾸지 않음) */
 const fill1 = (t, map) => t.replace(/\{\{([A-Z0-9]+)\}\}/g, (s, k) => Object.prototype.hasOwnProperty.call(map, k) ? map[k] : s);
@@ -2810,7 +2811,7 @@ function svDay(iso, people){
   const c = {n: people.length, ok:0, late:0, sum:0, annual:0, sick:0, awol:0, stop:0, edu:0, etc:0, chk:0};
   people.forEach(p => {
     const k = daysOf(ym, p.id)[d] || (work ? "출근" : "휴일");
-    if (k === "출근" || k === "예정" || k === "조퇴" || k === "외출" || k === "반연" || k === "반병") c.ok++;
+    if (k === "출근" || k === "예정" || k === "조퇴" || k === "외출" || k === "반연" || k === "반병" || k === "공시") c.ok++;
     else if (k === "확인") { c.ok++; c.chk++; }
     else if (k === "지각") c.late++;
     else if (k === "연가") c.annual++;
@@ -4039,6 +4040,7 @@ let sample = null, imgOK = false;
 function mapKind(t){
   t = String(t || "").replace(/\s/g, "");
   if (/해제/.test(t)) return "해제";
+  if (/공가/.test(t) && /시간/.test(t)) return "공시";
   if (/반가|반일|오전|오후|시간/.test(t)) return /병/.test(t) ? "반병" : /반(일)?연?가|연가/.test(t) ? "반연" : "확인";
   if (/공가/.test(t)) return "공가";
   if (/공무외/.test(t)) return "병가";   /* 복무기록표의 "공무외병가"는 보통 병가 */
