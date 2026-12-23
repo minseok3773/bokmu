@@ -729,7 +729,7 @@ let saveT = 0;
 const ab = {h: null, name: "", perm: "", at: "", sig: "", paused: false, err: "", n: 0, ph: 0, man: "", t: 0, busy: false, again: false, since: 0, last: 0, retry: 0, go: ""};
 /* 웹 저장(아래 '웹 저장') 연결 정보: 선생님이 만든 Firebase 프로젝트의 웹 API 키와 프로젝트 ID(공개해도 되는 값. 지키는 것은 로그인과 보안 규칙).
    비어 있으면 웹 저장은 '준비 중'. 시험할 때는 window.BOKMU_CLOUD로 에뮬레이터 주소를 넣음 */
-const CLOUD = {apiKey: "AIzaSyAMxskhPTIsAe0-qboCDPcTRoUz8IqmZpk", projectId: "bokmu-c4c5b"};   /* 사용자 Firebase(2026-12-22 만듦). 웹 앱 연결 정보라 공개돼도 됨(접근은 로그인·보안 규칙이 막음) */
+const CLOUD = {apiKey: "AIzaSyA4LQFEuvTI5kN91dDMBDvy5Hm73IFLekk", projectId: "bok-mu"};   /* 사용자 Firebase(2026-12-23 만듦). 웹 앱 연결 정보라 공개돼도 됨(접근은 로그인·보안 규칙이 막음) */
 const CL = Object.assign({idt: "https://identitytoolkit.googleapis.com", stk: "https://securetoken.googleapis.com", fs: "https://firestore.googleapis.com"}, CLOUD, window.BOKMU_CLOUD && typeof window.BOKMU_CLOUD === "object" ? window.BOKMU_CLOUD : {});
 const CL_ON = !!(CL.apiKey && CL.projectId) && !window.claude;
 const CL_KEY = "bokmu.cloud", CL_PART = 800 * 1024, CL_ITER = 600000, CL_AUTH_ITER = 100000;
