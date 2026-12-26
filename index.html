@@ -291,10 +291,11 @@ table.obs td.sk{text-align:center}
 /* 배치부서 고르는 목록 */
 input[data-combo],table.obs input[data-combo]{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a94a6' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;background-size:10px 6px;padding-right:20px}
 table.obs input[data-combo]{padding-right:18px}
-table.obs input[data-combo="work"]{font-size:13px;padding-left:4px}
+table.obs input[data-combo="work"]{font-size:12px;padding-left:2px;padding-right:15px;background-position:right 3px center}
 table.obs td.two input{padding-top:5px;padding-bottom:5px}
 table.obs td.two input + input{border-top:1px dashed var(--line)}
 table.obs td.two input + input::placeholder{font-size:12px}
+table.fl{width:auto;min-width:min(100%,460px)}table.fl th,table.fl td{min-width:84px}table.fl td.nm{padding:4px 10px}
 .combo{position:fixed;z-index:60;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.18);padding:4px;max-height:240px;overflow:auto;font-size:14px}
 .combo div{padding:7px 12px;border-radius:6px;cursor:pointer;white-space:nowrap}
 .combo div.cur{font-weight:700}
@@ -438,6 +439,7 @@ details[open] > summary{margin-bottom:10px}
         <button type="button" class="sm" id="obsToday">오늘</button>
       </div></div>
     <div class="row" style="justify-content:space-between"><span id="obsDayTag"></span><span class="muted">연가·병가 등은 ‘요원별 근태’ 달력에서 자동으로 들어옵니다</span></div>
+    <div class="row" id="obsFloor" style="font-size:13px"></div>
     <div class="scroll">
       <div class="obs-info">
         <span class="g">기관명</span><input type="text" id="obsOrg" aria-label="기관명">
@@ -551,6 +553,13 @@ details[open] > summary{margin-bottom:10px}
       <label class="f">관찰일지 병가 기본 사유<input type="text" id="s_obsSick"></label>
       <label class="f" style="flex:2 1 280px">관찰일지 공가 기본 특이사항<input type="text" id="s_obsDuty"></label>
     </div>
+    <div class="row" style="margin-top:14px"><strong style="font-size:14px">관찰일지 층별 근무 규칙</strong> <span class="tag" id="flTag"></span></div>
+    <div class="row" id="flWho"></div>
+    <details id="flBox"><summary>출근 조합별 층 보기·고치기</summary>
+      <div class="muted" style="margin:6px 0">그날 출근한 요원에 따라 배치부서와 근무내용이 저절로 들어갑니다. 여러 층은 <b>2,3</b>처럼 적습니다. 층별 근무내용은 위의 ‘근무내용 목록’에서 그 층으로 시작하는 문구를 씁니다.</div>
+      <div style="overflow-x:auto"><table class="obs fl" id="flTable"></table></div>
+      <div class="row"><button type="button" class="sm" id="flReset">처음 규칙으로 되돌리기</button></div>
+    </details>
     <div class="row">
       <label class="row muted"><input type="checkbox" id="s_sp"> 특별휴가를 연가일수에 넣기</label>
       <label class="row muted"><input type="checkbox" id="s_join"> 연가·병가도 이어진 날은 한 줄로</label>
@@ -666,18 +675,20 @@ const uid = () => "p" + Date.now().toString(36) + Math.random().toString(36).sli
 /* 관찰일지 작성자 기본값(2026-11-27 사용자 요청 "작성자는 기본적으로 장민석으로 넣고 수정도 가능하게") */
 const DEFAULT_WRITER = "장민석";
 /* 관찰일지 기본값(2026-11-27 사용자 요청): 기관명 "새희망둥지", 병가 사유 "병원진료", 공가 특이사항 "교통사고로 인해 병원 진료받으며 회복중" */
+/* 층별 근무내용(2026-12-27 사용자가 정한 문구). OLD_WORKS는 그 전 기본 목록 */
+const DEFAULT_WORKS = "1층 사무업무 보조,2층 세탁업무,3층 프로그램 진행 보조", OLD_WORKS = ["1층 사무업무지원", "2층 세탁업무 지원", "3층 프로그램 보조"], FLOOR_FROM = "2026-12-01";
 const DEFAULT_ORG = "새희망둥지", DEFAULT_SICK = "병원진료", DEFAULT_DUTY = "교통사고로 인해 병원 진료받으며 회복중";
 /* 실태조사서(2026-11-30 추가) 칸 기본값. y1·y2는 1년차·2년차 연가 일수(화면에서 고침) */
 const SV_DEF = {date:"", addr:"", tel:"", fax:"", mgr:"", rank:"", email:"", mobile:"", since:"", chkRank:"", chkName:"", y1:15, y2:13};
 /* 한글을 치는 도중에 남은 조각: 자음·모음 낱자(ㄱ~ㅣ)만 있거나 한 글자뿐인 값 */
 function isJamoJunk(v){ const t = String(v || "").trim(); return !!t && (/^[\u1100-\u11FF\u3131-\u318E]+$/.test(t) || t.length === 1); }
 function blank(){
-  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,planOut:true,depts:"1층,2층,3층",works:"1층 사무업무지원,2층 세탁업무 지원,3층 프로그램 보조",obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, survey:Object.assign({}, SV_DEF), docs:[], edu:{def:{}, m:{}}, ui:{}};
+  return {v:1, set:{org:DEFAULT_ORG,orgSet:true,field:"",type:"주간",place:"",sign:"담당,사무국장,원장",att:"양호",reason:"개인사유",sp:true,join:false,writer:DEFAULT_WRITER,writerSet:true,planOut:true,depts:"1층,2층,3층",works:DEFAULT_WORKS,floorSet:true,floor:{from:FLOOR_FROM,who:["","","",""],map:{}},obsSign:"담당자,사무국장,원장",obsSick:DEFAULT_SICK,obsDuty:DEFAULT_DUTY}, people:[], months:{}, obs:{}, survey:Object.assign({}, SV_DEF), docs:[], edu:{def:{}, m:{}}, ui:{}};
 }
 function norm(d){
   const b = blank();
   if (!d || typeof d !== "object") return b;
-  const writerSet = !!(d.set && d.set.writerSet), orgSet = !!(d.set && d.set.orgSet), planOut = !!(d.set && d.set.planOut);
+  const floorSet = !!(d.set && d.set.floorSet), writerSet = !!(d.set && d.set.writerSet), orgSet = !!(d.set && d.set.orgSet), planOut = !!(d.set && d.set.planOut);
   d.set = Object.assign(b.set, d.set || {});
   /* 작성자 기본값이 생기기 전 기록: 비어 있으면 한 번만 기본값으로 채움(나중에 사용자가 지우면 그대로 둠) */
   if (!writerSet) { if (!d.set.writer) d.set.writer = DEFAULT_WRITER; d.set.writerSet = true; }
@@ -687,6 +698,16 @@ function norm(d){
      기관명·작성자가 자음·모음 낱자뿐이거나 한 글자뿐이면 기본값으로 */
   if (isJamoJunk(d.set.org)) d.set.org = DEFAULT_ORG;
   if (isJamoJunk(d.set.writer)) d.set.writer = DEFAULT_WRITER;
+  /* 층별 근무 규칙(2026-12-27 추가): 근무내용 목록에 남은 예전 기본 문구를 한 번만 새 문구로. 규칙은 {from, who:[요원id 넷], map:{조합:[층 넷]}} */
+  if (!floorSet) {
+    const nw = DEFAULT_WORKS.split(",");
+    d.set.works = String(d.set.works || "").split(",").map(x => { const i = OLD_WORKS.indexOf(x.trim()); return i < 0 ? x : nw[i]; }).join(",");
+    d.set.floorSet = true;
+  }
+  const F0 = d.set.floor && typeof d.set.floor === "object" ? d.set.floor : {};
+  d.set.floor = {from: /^\d{4}-\d{2}-\d{2}$/.test(F0.from || "") ? F0.from : FLOOR_FROM,
+    who: [0, 1, 2, 3].map(i => Array.isArray(F0.who) && typeof F0.who[i] === "string" ? F0.who[i] : ""), map: {}};
+  if (F0.map && typeof F0.map === "object") Object.keys(F0.map).forEach(k => { const v = F0.map[k]; if (/^1?2?3?4?$/.test(k) && k && Array.isArray(v)) d.set.floor.map[k] = [0, 1, 2, 3].map(i => String(v[i] || "").replace(/[^1-3]/g, "")); });
   d.people = Array.isArray(d.people) ? d.people.filter(p => p && p.id) : [];
   /* 남은 연가·병가 기준(2026-12-16 추가, 요원의 leave): 예전 기록에는 없음(달력 기록만으로 셈). 모양이 틀린 것은 버림 */
   d.people.forEach(p => {
@@ -1251,6 +1272,7 @@ function paintSet(){
   $("s_org").value = s.org; $("s_field").value = s.field; $("s_type").value = s.type; $("s_place").value = s.place;
   $("s_sign").value = s.sign; $("s_att").value = s.att; $("s_reason").value = s.reason; $("s_sp").checked = !!s.sp; $("s_join").checked = !!s.join;
   $("s_writer").value = s.writer || ""; $("s_obsSign").value = s.obsSign || ""; $("s_depts").value = s.depts || ""; $("s_works").value = s.works || "";
+  flPaint();
   $("s_obsSick").value = s.obsSick || ""; $("s_obsDuty").value = s.obsDuty || "";
 }
 
@@ -1613,7 +1635,7 @@ function paint(){
   if (!people.some(p => p.id === cur.pid)) cur.pid = people[0]?.id || "";
   db.ui.ym = cur.ym; db.ui.pid = cur.pid;
   $("month").value = cur.ym;
-  paintChips(people); paintPerson(); calPaint(); rxPaint(); checkPaint(); paintAll(); paintObs(); eduPaint(); svPaint(); save();
+  paintChips(people); paintPerson(); calPaint(); rxPaint(); checkPaint(); paintAll(); paintObs(); eduPaint(); svPaint(); flPaint(); save();
 }
 
 /* ---------- 요원 화면 이벤트 ---------- */
@@ -1712,6 +1734,24 @@ $("printAll").addEventListener("click", () => saveForms(monthPeople(cur.ym), $("
 [["s_org","org"],["s_field","field"],["s_type","type"],["s_place","place"],["s_sign","sign"],["s_att","att"],["s_reason","reason"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintPerson(); if (k === "org") paintObs(); if (k === "org" || k === "field") svPaint(); }));
 $("s_sp").addEventListener("change", e => { db.set.sp = e.target.checked; paint(); });
 [["s_depts","depts"],["s_works","works"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintPerson(); paintObs(); }));
+/* 층별 근무 규칙 칸 */
+$("setBox").addEventListener("change", e => {
+  const t = e.target, F = db.set.floor;
+  if (t.dataset.fw != null) {
+    /* 같은 요원을 두 자리에 고르면 자리를 맞바꿈 */
+    const i = +t.dataset.fw, j = F.who.indexOf(t.value); if (t.value && j >= 0 && j !== i) F.who[j] = F.who[i];
+    F.who[i] = t.value;
+  } else if (t.id === "flFrom") { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) F.from = t.value; }
+  else if (t.dataset.fk) {
+    const k = t.dataset.fk, i = +t.dataset.fi, row = floorRule(k).slice();
+    row[i] = [...new Set(t.value.replace(/[^1-3]/g, ""))].sort().join("");
+    if (row.join() === FLOOR_RULES[k].join()) delete F.map[k]; else F.map[k] = row;
+    /* 표를 다시 그리지 않아 다음 칸으로 옮겨 가도 그대로 */
+    t.value = [...row[i]].join(","); save(); paintObs(); return;
+  } else return;
+  save(); flPaint(); paintObs();
+});
+$("flReset").addEventListener("click", () => { db.set.floor.map = {}; save(); flPaint(); paintObs(); });
 [["s_writer","writer"],["s_obsSign","obsSign"],["s_obsSick","obsSick"],["s_obsDuty","obsDuty"]].forEach(([id, k]) => $(id).addEventListener("input", e => { db.set[k] = e.target.value; save(); paintObs(); svPaint(); }));
 $("s_join").addEventListener("change", e => { db.set.join = e.target.checked; paint(); });
 
@@ -1904,6 +1944,47 @@ function obsDayRec(iso, make){
 /* 그날 관찰일지에 올릴 요원: 소집 전과 소집해제한 날부터는 뺌 */
 function obsPeople(iso){ return db.people.filter(p => !notYet(p, iso) && !servedOut(p, iso)); }
 function obsOrgDefault(){ return db.set.org || ((db.people.find(p => p.org) || {}).org) || ""; }
+/* ---------- 층별 근무 규칙 (2026-12-27 사용자 요청 "관찰일지에 규칙을 하나 적용해줘") ----------
+   네 자리(1~4)에 요원을 골라 두면 그날 출근한 자리의 조합(예: "24")으로 자리마다 맡는 층이 정해짐. 요원 이름은 코드에 두지 않고 기록(set.floor.who)에만 둠.
+   값은 자리 1~4의 층("23" = 2층·3층). 사용자가 열다섯 조합을 모두 확인함. 고친 조합만 set.floor.map에 저장 */
+const FLOOR_RULES = {
+  "1234": ["1", "3", "1", "2"],
+  "123": ["2", "3", "1", ""], "124": ["1", "3", "", "2"], "134": ["1", "", "1", "23"], "234": ["", "3", "1", "2"],
+  "12": ["1", "23", "", ""], "13": ["1", "", "23", ""], "14": ["1", "", "", "23"], "23": ["", "3", "12", ""], "24": ["", "3", "", "12"], "34": ["", "", "1", "23"],
+  "1": ["123", "", "", ""], "2": ["", "123", "", ""], "3": ["", "", "123", ""], "4": ["", "", "", "123"]
+};
+const FLOOR_KEYS = Object.keys(FLOOR_RULES).sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
+const floorRule = k => db.set.floor.map[k] || FLOOR_RULES[k];
+const floorReady = () => db.set.floor.who.every(Boolean);
+const floorOn = iso => floorReady() && iso >= db.set.floor.from;
+/* 그날 출근했나: 달력이 출근 쪽(반일·지각·조퇴·외출 포함)이고, 관찰일지에도 휴가 이름을 적지 않은 요원(캡처 전에 먼저 적은 날) */
+function floorPresent(pid, iso){
+  const p = person(pid); if (!p || notYet(p, iso) || servedOut(p, iso)) return false;
+  if (!OBS_WORK.has(daysOf(iso.slice(0, 7), pid)[+iso.slice(8)] || "출근")) return false;
+  const day = obsDayRec(iso), w = (((day && day.rows[pid]) || {}).by || {}).work || {};
+  return !obsLeaveCode(w.work) && !obsLeaveCode(w.dept);
+}
+/* self: 자기 줄의 기본값을 볼 때는 자기를 출근한 것으로 봄(관찰일지에 휴가 이름을 적었다 지워도 원래 층이 그대로) */
+function floorKey(iso, self){ return db.set.floor.who.map((id, i) => id === self || floorPresent(id, iso) ? i + 1 : "").join(""); }
+const floorWork = n => splitList(db.set.works).find(x => x.startsWith(n + "층")) || DEFAULT_WORKS.split(",")[n - 1];
+/* 그 요원의 그날 층 {dept, work}(여러 층은 줄바꿈). 규칙이 없으면 null → 요원 기본값 */
+function floorOf(p, iso){
+  if (!floorOn(iso)) return null;
+  const i = db.set.floor.who.indexOf(p.id); if (i < 0) return null;
+  const f = floorRule(floorKey(iso, p.id))[i];
+  return f ? {dept: [...f].map(n => n + "층").join("\n"), work: [...f].map(floorWork).join("\n")} : null;
+}
+function flPaint(){
+  const F = db.set.floor, nm = i => { const p = person(F.who[i]); return p ? p.name : "요원 " + (i + 1); };
+  $("flTag").textContent = floorReady() ? "적용 중" : "요원 네 명을 고르면 적용됩니다"; $("flTag").className = "tag " + (floorReady() ? "ok" : "warn");
+  const all = floorRule("1234");
+  $("flWho").innerHTML = F.who.map((id, i) => '<label class="f">네 명 모두 출근하면 ' + esc([...all[i]].join("·") || "-") + '층<select data-fw="' + i + '"><option value="">고르기</option>' +
+      db.people.map(p => '<option value="' + p.id + '"' + (p.id === id ? " selected" : "") + '>' + esc(p.name) + '</option>').join("") + '</select></label>').join("") +
+    '<label class="f">적용 시작일<input type="date" id="flFrom" value="' + F.from + '"></label>';
+  $("flTable").innerHTML = '<thead><tr><th>출근한 요원</th>' + F.who.map((_, i) => '<th>' + esc(nm(i)) + '</th>').join("") + '</tr></thead><tbody>' +
+    FLOOR_KEYS.map(k => '<tr><td class="nm">' + (k.length === 4 ? "네 명 모두" : [...k].map(c => esc(nm(c - 1))).join(", ")) + '</td>' + F.who.map((_, i) => '<td class="c">' + (k.includes(i + 1) ?
+      '<input type="text" inputmode="numeric" data-fk="' + k + '" data-fi="' + i + '" value="' + [...(floorRule(k)[i] || "")].join(",") + '" aria-label="' + esc(nm(i)) + ' 층">' : '') + '</td>').join("") + '</tr>').join("") + '</tbody>';
+}
 /* 그날 달력과 요원 기본값으로 만든 한 줄 */
 function obsDefault(p, iso){
   const ym = iso.slice(0, 7), d = +iso.slice(8);
@@ -1918,7 +1999,8 @@ function obsDefault(p, iso){
     if (code === "공병") note = "- " + (reason || db.set.obsDuty || "공가 사용");
     return {code, dept: OBS_DEPT[code] || (p.dept || ""), tin:"-", tout:"-", work: leave, note};
   }
-  return {code, dept: p.dept || "", tin: p.tin || "", tout: p.tout || "", work: p.work || "", note: OBS_PART[code] ? "- " + OBS_PART[code] : "- 특이사항 없음"};
+  const fl = floorOf(p, iso) || {dept: p.dept || "", work: p.work || ""};
+  return {code, dept: fl.dept, tin: p.tin || "", tout: p.tout || "", work: fl.work, note: OBS_PART[code] ? "- " + OBS_PART[code] : "- 특이사항 없음"};
 }
 /* 연가·병가·공가·특휴·교육·결근인 날은 출근·퇴근을 언제나 "-"로 (2026-11-27 사용자 요청 "공가나 병가는 출퇴근시간을 -", "연가도", "교육도").
    달력이 휴가이거나, 관찰일지 근무내용·배치부서에 휴가 이름을 적었을 때 모두 해당 */
@@ -2038,20 +2120,22 @@ function paintObs(){
       '<td class="sk"><input type="checkbox" data-o="skip"' + (r.skip ? "" : " checked") + ' aria-label="' + esc(p.name) + ' 인쇄에 넣기" style="width:auto"></td></tr>';
   });
   $("obsTable").innerHTML = html + '</tbody>';
+  obsFloorNote();
   if ($("obsPrevBox").open) obsPreviewSoon();
 }
 /* 칸을 고치면 기본값과 다를 때만 저장. 배치부서·근무내용은 요원 기본값이 비어 있으면 기본값으로도 기억 */
 /* 배치부서·근무내용 칸: 위 칸(평소)과 아래 칸(두 번째 층, 비워 두면 한 줄) */
 function obsTwoCell(k, v, label, single){
-  const [a, b] = twoOf(v);
+  /* 세 층을 맡는 날(혼자 출근)은 칸이 셋 */
+  const L = String(v == null ? "" : v).split("\n").map(x => x.trim()), n = Math.max(2, L.length);
   /* 칸보다 긴 글은 마우스를 올리면 전체가 보이게(title) */
-  return '<td class="two"><input type="text" data-o="' + k + '" data-slot="0" value="' + esc(a) + '" title="' + esc(a) + '" aria-label="' + label + '"' + COMBO_ATTR(k) + '>' +
-    '<input type="text" data-o="' + k + '" data-slot="1" value="' + esc(b) + '" title="' + esc(b) + '" aria-label="' + label + ' 두 번째"' + COMBO_ATTR(k, "+ 두 번째") + (single ? " hidden" : "") + '></td>';
+  return '<td class="two">' + Array.from({length: n}, (_, i) => '<input type="text" data-o="' + k + '" data-slot="' + i + '" value="' + esc(L[i] || "") + '" title="' + esc(L[i] || "") + '" aria-label="' + label + (i ? " " + ["두", "세"][i - 1] + " 번째" : "") + '"' +
+    (i ? COMBO_ATTR(k, "+ " + ["두", "세"][i - 1] + " 번째") : COMBO_ATTR(k)) + (i && single ? " hidden" : "") + '>').join("") + '</td>';
 }
 /* 한 칸의 값: 두 칸이면 줄바꿈으로 이음 */
 function obsCellVal(tr, k){
   const ins = tr.querySelectorAll('input[data-o="' + k + '"]');
-  return ins.length > 1 && !ins[1].hidden ? twoJoin(ins[0].value, ins[1].value) : (ins[0] ? ins[0].value.trim() : "");
+  return ins.length > 1 && !ins[1].hidden ? twoJoin(ins[0].value, [...ins].slice(1).map(x => x.value.trim()).filter(Boolean).join("\n")) : (ins[0] ? ins[0].value.trim() : "");
 }
 function obsSet(pid, k, v){
   const p = person(pid); if (!p) return;
@@ -2070,7 +2154,9 @@ function obsSet(pid, k, v){
     if (k === "note") delete o.note;
     o.by = o.by || {};
     const b = o.by[g] = o.by[g] || {};
-    if (v === (k === "note" ? under : base[k])) delete b[k]; else b[k] = v;
+    /* 휴가 이름을 적어 한 칸만 보이는 줄은 여러 층 중 첫 줄만 넘어오므로 기본값과 같은 것으로 봄 */
+    const one = (k === "dept" || k === "work") && v === twoOf(base[k])[0] && obsSingle(obsRow(p, obsIso));
+    if (one || v === (k === "note" ? under : base[k])) delete b[k]; else b[k] = v;
     tidy();
   }
   if (!Object.keys(o).length) delete day.rows[pid];
@@ -2097,9 +2183,63 @@ function obsRefreshTimes(tr){
   });
   /* 휴가인 날은 배치부서·근무내용 아래 칸을 숨김. 바뀌었으면 true(값을 다시 저장하게) */
   let changed = false;
-  tr.querySelectorAll('input[data-slot="1"]').forEach(el => { const h = obsSingle(r); if (el.hidden !== h) { el.hidden = h; changed = true; } });
+  tr.querySelectorAll('input[data-slot]:not([data-slot="0"])').forEach(el => { const h = obsSingle(r); if (el.hidden !== h) { el.hidden = h; changed = true; } });
   return changed;
 }
+/* 한 요원 칸에 휴가 이름을 적거나 지우면 출근 조합이 바뀌므로 다른 요원의 층도 맞춤(쓰던 줄은 그대로) */
+function obsSyncFloors(skipTr){
+  if (!floorOn(obsIso)) return;
+  $("obsTable").querySelectorAll("tr[data-pid]").forEach(tr => {
+    const p = tr !== skipTr && person(tr.dataset.pid); if (!p) return;
+    const r = obsRow(p, obsIso);
+    [["dept", "배치부서"], ["work", "근무내용"]].forEach(([k, label]) => {
+      const td = tr.querySelector('input[data-o="' + k + '"]').closest("td");
+      if (!td.contains(document.activeElement) && obsCellVal(tr, k) !== r[k]) td.outerHTML = obsTwoCell(k, r[k], label, obsSingle(r));
+    });
+  });
+  obsFloorNote();
+}
+/* 관찰일지 위의 규칙 안내와 [이번 달 층을 규칙대로] 단추: 규칙과 다르게 적힌 층·근무내용이 있을 때만 */
+let obsFloorArm = "";
+function floorOdd(ym){
+  const out = [];
+  Object.keys(db.obs).forEach(iso => {
+    if (iso.slice(0, 7) !== ym || !floorOn(iso) || !isoWork(iso)) return;
+    db.set.floor.who.forEach(id => {
+      const p = person(id), w = (((db.obs[iso].rows || {})[id] || {}).by || {}).work;
+      if (!w || !floorPresent(id, iso)) return;
+      const f = floorOf(p, iso); if (!f) return;
+      const ks = ["dept", "work"].filter(k => w[k] != null && w[k] !== f[k]);
+      if (ks.length) out.push({iso, id, ks});
+    });
+  });
+  return out;
+}
+function obsFloorNote(){
+  const el = $("obsFloor"); if (!el) return;
+  if (!floorReady()) { el.innerHTML = db.people.length > 1 ? '<span class="muted">층별 근무 규칙은 ‘기본값·백업·바탕화면’에서 요원 네 명을 고르면 적용됩니다.</span>' : ""; return; }
+  if (!floorOn(obsIso)) { el.innerHTML = ""; return; }
+  const k = floorKey(obsIso), ym = obsIso.slice(0, 7), odd = floorOdd(ym);
+  el.innerHTML = '<span class="muted">층별 규칙: ' + (k ? [...k].map(c => esc(person(db.set.floor.who[c - 1]).name) + " " + ([...(floorRule(k)[c - 1] || "")].join("·") || "-") + "층").join(", ") : "네 명 모두 출근하지 않은 날") + '</span>' +
+    (odd.length ? ' <span class="tag warn">' + ymParts(ym)[1] + '월에 규칙과 다르게 직접 적은 줄 ' + odd.length + '개</span> <button type="button" class="sm" id="obsFloorFix">' + (obsFloorArm === ym ? "한 번 더 누르면 규칙대로 바뀝니다" : "이번 달 층을 규칙대로") + '</button>' : "");
+}
+$("obsPanel").addEventListener("click", e => {
+  if (e.target.id !== "obsFloorFix") return;
+  const ym = obsIso.slice(0, 7);
+  if (obsFloorArm !== ym) { obsFloorArm = ym; obsFloorNote(); return; }
+  const odd = floorOdd(ym);
+  /* 층·근무내용만 지움(특이사항·시간은 그대로) */
+  odd.forEach(({iso, id, ks}) => {
+    const day = db.obs[iso], o = day.rows[id];
+    ks.forEach(k => delete o.by.work[k]);
+    if (!Object.keys(o.by.work).length) delete o.by.work;
+    if (!Object.keys(o.by).length) delete o.by;
+    if (!Object.keys(o).length) delete day.rows[id];
+    if (!Object.keys(day.rows).length && day.writer == null) delete db.obs[iso];
+  });
+  obsFloorArm = ""; save(); paintObs();
+  $("obsStatus").textContent = ymParts(ym)[1] + "월 " + odd.length + "줄의 배치부서·근무내용을 규칙대로 바꿨습니다. 특이사항과 시간은 그대로입니다."; $("obsStatus").className = "status";
+});
 /* 관찰일지에 휴가 이름을 적었는데 달력과 다르면 달력에도 넣을지 묻는 단추 */
 function obsCalHint(p, v){
   const code = obsLeaveCode(v), base = obsDefault(p, obsIso);
@@ -2116,12 +2256,12 @@ function obsCalHint(p, v){
 $("obsTable").addEventListener("change", e => {
   const t = e.target, tr = t.closest("tr[data-pid]"); if (!tr || !t.dataset.o) return;
   if (t.type === "checkbox") { obsSet(tr.dataset.pid, "skip", !t.checked); paintObs(); return; }
-  if (t.dataset.o === "work" || t.dataset.o === "dept") { obsRefreshTimes(tr); const p0 = person(tr.dataset.pid); if (p0) obsCalHint(p0, obsCellVal(tr, t.dataset.o)); }
+  if (t.dataset.o === "work" || t.dataset.o === "dept") { obsRefreshTimes(tr); obsSyncFloors(tr); const p0 = person(tr.dataset.pid); if (p0) obsCalHint(p0, obsCellVal(tr, t.dataset.o)); }
   if (t.dataset.o === "tin" || t.dataset.o === "tout") { const v = normTime(t.value); if (v !== t.value) { t.value = v; obsSet(tr.dataset.pid, t.dataset.o, v); } }
   /* 배치부서·근무내용은 요원 기본값이 비어 있으면 처음 쓴 값을 기본값으로 기억(다른 날에도 자동으로 들어감) */
   /* 두 칸이면 위 칸(평소 층)만 기본값으로 기억(두 층은 가끔이라서) */
   const k = t.dataset.o, p = person(tr.dataset.pid), v = (k === "dept" || k === "work") ? twoOf(obsCellVal(tr, k))[0].trim() : t.value.trim();
-  if ((k === "dept" || k === "work") && p && !p[k] && v && v !== "-" && !obsLeaveCode(v) && !OBS_LEAVE[obsDefault(p, obsIso).code]) { p[k] = v; save(); if (p.id === cur.pid) paintPerson(); }
+  if ((k === "dept" || k === "work") && p && !p[k] && v && v !== "-" && !floorOf(p, obsIso) && !obsLeaveCode(v) && !OBS_LEAVE[obsDefault(p, obsIso).code]) { p[k] = v; save(); if (p.id === cur.pid) paintPerson(); }
 });
 /* 관찰일지 기관명 칸을 고치면 모든 날(그리고 복무상황부 복무기관 기본값)이 함께 바뀜 */
 $("obsOrg").addEventListener("input", e => {
