@@ -51,7 +51,7 @@
 [hidden]{display:none!important}
 html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5;font-variant-numeric:tabular-nums}
-.wrap{max-width:1040px;margin:0 auto;padding-block:20px 60px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+.wrap{width:100%;max-width:1040px;margin:0 auto;padding-block:20px 60px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between}
 /* 왼쪽 메뉴(2026-11-30): 메뉴를 누르면 그 칸만 오른쪽에. 좁은 화면(휴대폰)에서는 위쪽 가로 띠 */
 .app{display:grid;grid-template-columns:228px minmax(0,1fr);min-height:100vh}
@@ -118,6 +118,15 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--panel);borde
 #pzone:focus .pz-ready{display:inline}
 .pmsg{font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pmsg.err{color:var(--warn)}
+.tag.wrap-ok{white-space:normal;border-radius:8px}
+.cmp{border:2px solid var(--accent);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.cmp label{white-space:nowrap}.cmp input[type=checkbox]{width:auto}.cmp tr.on td{font-weight:600}
+.pinfo{border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.pinfo[open]{display:flex;flex-direction:column;gap:8px}.pinfo>.row+.row{margin-top:8px}
+.pinfo>summary .muted{font-weight:400;margin-left:6px}
+.pw{margin:4px 0 8px;padding-left:20px}
+.ck td{white-space:nowrap}.ck-ok{color:var(--ok)}
+#checkPanel button.warn{color:var(--warn);border-color:currentColor;font-weight:600}
 
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border-radius:999px;padding:5px 12px;font-size:14px}
@@ -355,6 +364,7 @@ details[open] > summary{margin-bottom:10px}
   <button type="button" data-view="person">요원별 근태</button>
   <button type="button" data-view="cal">복무 달력·보수명세서</button>
   <button type="button" data-view="rx">처방전</button>
+  <button type="button" data-view="check">월말 점검표</button>
   <div class="grp">작성</div>
   <button type="button" data-view="obs">일일 관찰일지</button>
   <button type="button" data-view="edu">교육일지</button>
@@ -410,6 +420,13 @@ details[open] > summary{margin-bottom:10px}
     <div class="row" id="rxMissing"></div>
     <div id="rxBody"></div>
     <div class="status" id="rxStatus"></div>
+  </section>
+
+  <section class="panel" id="checkPanel" data-view="check" hidden>
+    <div class="band"><h2 id="checkTitle">월말 점검표</h2><div class="row" id="checkSum"></div></div>
+    <div class="muted">남은 일을 누르면 그 화면으로 갑니다. 관찰일지는 오늘까지의 평일만 봅니다.</div>
+    <div class="scroll"><table class="t ck" id="checkTable"></table></div>
+    <div class="row" id="checkEdu"></div>
   </section>
 
   <section class="panel" id="obsPanel" data-view="obs" hidden>
@@ -773,8 +790,11 @@ function endOf(pid){
 /* 그날 이미 소집해제(해제한 날 포함) / 그 달에 하루라도 복무 */
 const servedOut = (p, iso) => { const e = endOf(p.id); return !!e && iso >= e; };
 const activeIn = (p, ym) => { const e = endOf(p.id); return !e || e > ym + "-01"; };
-/* 그 달 보수명세서·복무상황부에 올릴 요원(그 달 전에 소집해제한 요원은 뺌) */
-const monthPeople = ym => db.people.filter(p => activeIn(p, ym));
+/* 그날 아직 소집 전 / 그 달 안에 소집됨(소집일자를 모르면 이미 복무 중으로 봄) */
+const notYet = (p, iso) => !!p && isoOK(p.start) && iso < p.start;
+const startedBy = (p, ym) => !notYet(p, ym + "-" + pad(dim(ym)));
+/* 그 달 보수명세서·복무상황부에 올릴 요원(그 달 전에 소집해제했거나 그 달 뒤에 소집되는 요원은 뺌) */
+const monthPeople = ym => db.people.filter(p => activeIn(p, ym) && startedBy(p, ym));
 /* 요원별 근태에서는 소집해제한 달까지 날짜를 확인하고 고칠 수 있음 */
 const lastServiceMonth = p => endOf(p.id).slice(0, 7);
 const attendancePeople = ym => db.people.filter(p => {
@@ -783,10 +803,11 @@ const attendancePeople = ym => db.people.filter(p => {
 });
 function daysOf(ym, pid){
   const r = rec(ym, pid), base = r && r.days ? r.days : defDays(ym), e = endOf(pid);
-  if (!e || ym < e.slice(0, 7)) return base;
-  /* 소집해제 다음 날부터는 '끝'(아무 표시 없음, 어디에도 세지 않음) */
-  const out = Object.assign({}, base), from = e.slice(0, 7) === ym ? +e.slice(8) + 1 : 1;
-  for (let d = from; d <= dim(ym); d++) out[d] = "끝";
+  const p = person(pid), pre = notYet(p, ym + "-01"), post = !!e && ym >= e.slice(0, 7);
+  if (!pre && !post) return base;
+  /* 소집일자 전날까지와 소집해제 다음 날부터는 '끝'(아무 표시 없음, 어디에도 세지 않음). 저장된 날짜 기록은 그대로 둠 */
+  const out = Object.assign({}, base);
+  for (let d = 1; d <= dim(ym); d++) { const iso = ym + "-" + pad(d); if (notYet(p, iso) || (post && iso > e)) out[d] = "끝"; }
   return out;
 }
 
@@ -818,7 +839,7 @@ const won = n => Number(n || 0).toLocaleString("ko-KR");
 const fareOf = p => { const n = Number(p && p.fare); return isFinite(n) && n > 0 ? Math.round(n) : 0; };
 function fareLine(p, ym){
   const f = fareOf(p), out = counts(ym, p.id).val.out;
-  return f ? "교통비 " + won(f) + "원 × 출근 " + out + "일 = <strong>" + won(f * out) + "원</strong>" : '<span class="muted">1일 교통비를 넣으면 이번 달 교통비가 나옵니다</span>';
+  return f ? "교통비 " + won(f) + "원 × 출근 " + out + "일 = <strong>" + won(f * out) + "원</strong>" : '<span class="muted">위의 ‘인적사항’을 펼쳐 1일 교통비를 넣으면 이번 달 교통비가 나옵니다</span>';
 }
 /* 남은 연가·병가, 사용한 특휴(2026-12-16 사용자 요청 "이 칸에 요원들 남은 연가, 병가, 사용된 특휴들이 기록되도록",
    "연가사용가능일이 1년차에 15개, 2년차에 13개야 그래서 사용하면 그 갯수에서 차감되도록", 포털 연가·병가 표 캡처를 보여 줌):
@@ -902,7 +923,7 @@ function leaveRebase(p, at, vals, src){
 }
 /* 캡처에서 읽은 포털 연가·병가 표로 기준을 바꾸고 안내 글을 돌려줌 */
 function leavePut(p, v){
-  if (!v || !v.ok) return '<span class="tag warn">연가·병가 표의 숫자를 읽지 못함</span> 위의 ‘숫자 적기·고치기’에서 직접 적어 주세요.';
+  if (!v || !v.ok) return '<span class="tag warn">연가·병가 표의 숫자를 읽지 못함</span> 아래의 ‘숫자 적기·고치기’에서 직접 적어 주세요.';
   leaveRebase(p, todayIso(), {legal: v.legal, add: v.add, y1: v.y1, y2: v.y2, sick: v.sick, sickMax: v.sickMax}, "포털");
   const s = leaveStat(p);
   return '<span class="tag ok">연가·병가 숫자 넣음</span> 남은 연가 ' + leftText(s.left) + ' · 남은 병가 ' + leftText(s.sickLeft) +
@@ -931,7 +952,7 @@ function leaveHtml(p){
       '<label class="f" style="flex:0 1 150px">기준일<input type="date" data-lv="at" value="' + (L ? L.at : todayIso()) + '"></label>' +
       [["y1","1년차 연가 사용"],["y2","2년차 연가 사용"],["sick","병가 사용"],["sp","특휴 사용"]].map(([k, n]) =>
         '<label class="f" style="flex:1 1 110px">' + n + '<input type="text" data-lv="' + k + '" value="' + esc(v(k)) + '" placeholder="예: 6일 4시간"></label>').join("") +
-    '</div><div class="row"><span class="muted">포털에서 기준일까지 쓴 날을 적으면 그 뒤로는 달력에 넣은 날만큼 빠집니다. 포털 연가·병가 표를 캡처해 아래 칸에 넣어도 됩니다.</span>' +
+    '</div><div class="row"><span class="muted">포털에서 기준일까지 쓴 날을 적으면 그 뒤로는 달력에 넣은 날만큼 빠집니다. 포털 연가·병가 표를 캡처해 위의 캡처 칸에 넣어도 됩니다.</span>' +
       (L ? '<button type="button" class="sm' + (lvArm ? ' danger' : '') + '" id="lvClear">' + (lvArm ? "정말 지우기" : "적은 숫자 지우기") + '</button>' : "") +
       '<span id="lvMsg" class="status"></span></div></div>';
   return '<div class="leave" id="leaveBox">' +
@@ -973,24 +994,110 @@ function rowsOf(ym, pid){
   }
   return rows;
 }
-/* 포털 합계와 날짜 목록 비교 */
+/* 포털과 비교. 합계(portal)뿐 아니라 캡처에서 읽은 포털 날짜 목록(pd = {날:상태}, 2026-12-26)도 하루씩 비교함.
+   합계만 보면 연가 날짜가 서로 바뀐 것을 찾지 못함. diffs 합계가 다른 것, dd 날짜가 다른 것, bad 하나라도 다름 */
+const codeName = c => c === "끝" ? "표시 없음" : (CODES.find(x => x[0] === c) || [c, c || "-"])[1];
+const sameCode = (a, b) => a === b || (a === "예정" && b === "출근") || (a === "출근" && b === "예정");
 function portalCheck(ym, pid){
-  const r = rec(ym, pid); if (!r || !r.portal) return null;
-  const p = r.portal, c = tally(daysOf(ym, pid), ym), diffs = [];
-  const work = dim(ym) - c.휴일 - (c.해제 || 0) - (c.끝 || 0);
-  const att = c.출근 + c.예정 + c.지각 + c.조퇴 + c.외출 + c.교육 + c.반연 + c.반병 + c.공시;
-  const pairs = [["출근일수", p.workdays, work], ["정상·야간출근", (p.normal||0) + (p.night||0), att], ["연가", p.annual, c.연가], ["병가", p.sick, c.병가], ["병가(공무)", p.sickDuty, c.공병], ["무단결근", p.absent, c.결근], ["특별휴가", p.special, c.특휴]];
-  pairs.forEach(([n, a, b]) => { if (a != null && Number(a) !== b) diffs.push(n + " " + a + "≠" + b); });
-  return {p, diffs};
+  const r = rec(ym, pid); if (!r || !(r.portal || r.pd)) return null;
+  const p = r.portal || null, days = daysOf(ym, pid), diffs = [], dd = [];
+  if (p) {
+    const c = tally(days, ym);
+    const work = dim(ym) - c.휴일 - (c.해제 || 0) - (c.끝 || 0);
+    const att = c.출근 + c.예정 + c.지각 + c.조퇴 + c.외출 + c.교육 + c.반연 + c.반병 + c.공시;
+    const pairs = [["출근일수", p.workdays, work], ["정상·야간출근", (p.normal||0) + (p.night||0), att], ["연가", p.annual, c.연가], ["병가", p.sick, c.병가], ["병가(공무)", p.sickDuty, c.공병], ["무단결근", p.absent, c.결근], ["특별휴가", p.special, c.특휴]];
+    pairs.forEach(([n, a, b]) => { if (a != null && Number(a) !== b) diffs.push(n + " " + a + "≠" + b); });
+  }
+  if (r.pd && r.days) for (let d = 1; d <= dim(ym); d++) {
+    const a = r.pd[d], b = days[d];
+    if (a && b !== "끝" && b !== "해제" && !sameCode(a, b)) dd.push({d, a, b});
+  }
+  return {p, diffs, dd, byDay: !!(r.pd && r.days), bad: diffs.length + dd.length > 0};
 }
+/* 다른 것을 글로: 날짜가 다른 것 먼저, 합계 */
+function portalDiffText(chk){
+  const t = chk.dd.slice(0, 6).map(x => x.d + "일(포털 " + codeName(x.a) + " / 지금 " + codeName(x.b) + ")");
+  if (chk.dd.length > 6) t.push("외 " + (chk.dd.length - 6) + "일");
+  if (chk.diffs.length) t.push("합계 " + chk.diffs.join(", "));
+  return t.join(", ");
+}
+const portalSame = chk => chk.byDay ? "읽은 날짜 모두 포털과 같음" : "포털 합계와 같음";
+/* 보수명세서 숫자를 옮기기 전에 볼 것(2026-12-26): 기록 없음, 확인 필요, 직접 고친 칸, 포털과 다름 */
+function payIssues(p, ym){
+  const r = rec(ym, p.id), out = [], n = tally(daysOf(ym, p.id), ym).확인, chk = portalCheck(ym, p.id);
+  if (!(r && r.days)) out.push("날짜 기록이 없어 평일을 모두 출근으로 계산함");
+  if (n) out.push("확인 필요한 날 " + n + "일(출근일수에 안 셈)");
+  const adj = COLS.filter(([k]) => r && r.adj[k] != null && r.adj[k] !== "").map(([k, name]) => name + " " + r.adj[k]);
+  if (adj.length) out.push("직접 고친 칸: " + adj.join(", "));
+  if (r && r.days && chk && chk.bad) out.push("포털과 다름: " + portalDiffText(chk));
+  return out;
+}
+
+/* ---------- 월말 점검표 (2026-12-26 사용자 요청) ----------
+   근태 입력·확인 필요·포털 비교·병가 서류·관찰일지 빈칸·교육일지를 한 화면에서 봄. 보기 전용, 누르면 고치는 화면으로 */
+const OBS_CELL = {dept:"배치부서", tin:"출근", tout:"퇴근", work:"근무내용", note:"특이사항"};
+function obsBlanks(p, ym){
+  const out = [], today = todayIso();
+  for (let d = 1; d <= dim(ym); d++) {
+    const iso = ym + "-" + pad(d);
+    if (iso > today) break;
+    if (!isoWork(iso) || notYet(p, iso) || servedOut(p, iso)) continue;
+    const r = obsRow(p, iso);
+    if (r.skip || r.code === "휴일" || r.code === "끝") continue;
+    const miss = Object.keys(OBS_CELL).filter(k => !String(r[k] == null ? "" : r[k]).trim());
+    if (miss.length) out.push({iso, miss});
+  }
+  return out;
+}
+function checkRow(p, ym){
+  const r = rec(ym, p.id), has = !!(r && r.days), chk = portalCheck(ym, p.id), docs = rxDocs(p.id), cells = [];
+  const ok = t => ({t, ok: true}), todo = (t, go, title, at) => ({t, go, title: title || "", at: at || ""}), none = t => ({t, none: true});
+  cells.push(has ? ok("넣음") : todo("안 넣음", "person"));
+  const odd = []; if (has) { const days = daysOf(ym, p.id); for (let d = 1; d <= dim(ym); d++) if (days[d] === "확인") odd.push(d + "일"); }
+  cells.push(!has ? none("-") : odd.length ? todo(odd.length + "일", "person", odd.join(", ")) : ok("없음"));
+  cells.push(!has ? none("-") : !chk ? none("캡처 없음") : chk.bad ? todo(chk.dd.length ? chk.dd.length + "일 다름" : "합계 다름", "person", portalDiffText(chk)) : ok(chk.byDay ? "같음" : "합계 같음"));
+  const runs = rxRuns(p.id, ym), miss = [].concat(...runs.map(run => rxRunState(run, docs).missing));
+  cells.push(!has ? none("-") : !runs.length ? none("병가 없음") : miss.length ? todo("서류 없음 " + miss.length + "일", "rx", miss.map(rxDay).join(", ")) : ok("서류 맞음"));
+  const bl = obsBlanks(p, ym);
+  cells.push(ym > todayIso().slice(0, 7) ? none("-") : bl.length ? todo("빈칸 " + bl.length + "일", "obs", bl.map(x => rxMD(x.iso) + " " + x.miss.map(k => OBS_CELL[k]).join("·")).join("\n"), bl[0].iso) : ok("다 씀"));
+  const adj = COLS.filter(([k]) => r && r.adj[k] != null && r.adj[k] !== "");
+  cells.push(adj.length ? todo("직접 고침 " + adj.length + "칸", "person", adj.map(([k, n]) => n + " " + r.adj[k]).join(", ")) : ok("자동 계산"));
+  if (!isoOK(p.start)) cells[0].extra = "소집일자 없음";
+  return cells;
+}
+function checkPaint(){
+  if (curView() !== "check") return;
+  const ym = cur.ym, [y, m] = ymParts(ym), people = monthPeople(ym);
+  $("checkTitle").textContent = y + "년 " + m + "월 점검표";
+  let left = 0;
+  const btn = (c, pid) => '<button type="button" class="sm warn" data-ck="' + c.go + '" data-pid="' + esc(pid) + '" data-at="' + c.at + '" title="' + esc(c.title) + '">' + esc(c.t) + '</button>';
+  const rows = people.map(p => '<tr><td>' + esc(p.name || "이름 없음") + '</td>' + checkRow(p, ym).map(c => {
+    if (c.go) left++;
+    if (c.extra) left++;
+    return '<td>' + (c.go ? btn(c, p.id) : '<span class="' + (c.ok ? "ck-ok" : "muted") + '">' + (c.ok ? "✓ " : "") + esc(c.t) + '</span>') + (c.extra ? ' ' + btn({t: c.extra, go: "person", at: "info", title: "소집일자를 넣으면 소집 전 날을 빼고 셉니다"}, p.id) : "") + '</td>';
+  }).join("") + '</tr>').join("");
+  $("checkTable").innerHTML = '<thead><tr>' + ["성명","근태 입력","확인 필요","포털 비교","병가 서류","관찰일지","보수명세서 숫자"].map(t => '<th>' + t + '</th>').join("") + '</tr></thead><tbody>' + (rows || '<tr><td colspan="7" class="muted">이 달에 복무한 요원이 없습니다.</td></tr>') + '</tbody>';
+  const e = db.edu.m[ym], miss = people.length ? [!eduIso(ym) && "교육한 날", !(e && e.photos.length) && "교육사진"].filter(Boolean) : [];
+  left += miss.length ? 1 : 0;
+  $("checkEdu").innerHTML = !people.length ? "" : '<strong>교육일지</strong>' + (miss.length ? '<button type="button" class="sm warn" data-ck="edu">' + miss.join("·") + ' 없음</button>' : '<span class="ck-ok">✓ 날짜와 사진 있음</span>');
+  $("checkSum").innerHTML = !people.length ? "" : left ? '<span class="tag warn">남은 일 ' + left + '건</span>' : '<span class="tag ok">모두 확인됨</span>';
+}
+$("checkPanel").addEventListener("click", e => {
+  const b = e.target.closest("[data-ck]"); if (!b) return;
+  const v = b.dataset.ck, pid = b.dataset.pid;
+  if (v === "person") { cur.pid = pid; pMsg = null; pPending = null; if (b.dataset.at === "info") infoOpen = true; paint(); }
+  if (v === "rx") db.ui.rxWho = pid;
+  if (v === "obs") { obsIso = b.dataset.at; paintObs(); $("obsStatus").textContent = ""; }
+  showView(v);
+});
 
 /* ---------- 왼쪽 메뉴 (2026-11-30 사용자 요청 "복무달력, 실태조사서 같은 항목들이 밑으로 쭉 나열되게 하지 말고 스크린샷처럼 왼쪽 옆으로 나열되게") ----------
    메뉴를 누르면 그 칸만 오른쪽에 보임. 고른 화면은 db.ui.view에 기억하고, 주소 끝(#cal 등)으로도 열 수 있음 */
-const VIEWS = ["person","cal","rx","obs","edu","sv","set"];
+const VIEWS = ["person","cal","rx","check","obs","edu","sv","set"];
 /* 복무 달력과 보수명세서는 한 화면(2026-12-01 사용자 요청 "복무달력이랑 보수명세서는 한 화면에 같이 보이게"). 예전에 기억한 화면·주소(#pay, #up)는 옮겨 줌 */
 const VIEW_ALIAS = {pay: "cal", up: "person"};
 const viewOf = v => VIEWS.includes(v) ? v : (VIEW_ALIAS[v] || "");
-const YM_VIEWS = new Set(["person","cal","rx","edu"]);   /* 맨 위 '복무 연월'을 쓰는 화면 */
+const YM_VIEWS = new Set(["person","cal","rx","check","edu"]);   /* 맨 위 '복무 연월'을 쓰는 화면 */
 function curView(){ return viewOf(db.ui.view) || "person"; }
 function paintTop(){ const v = curView(); $("ymRow").hidden = !YM_VIEWS.has(v); $("topBar").hidden = $("ymRow").hidden && $("deskBtn").hidden && $("clTop").hidden; }
 function showView(v, keepScroll){
@@ -1002,6 +1109,7 @@ function showView(v, keepScroll){
   if (location.hash !== "#" + v) { try { history.replaceState(null, "", "#" + v); } catch (e) {} }
   if (v === "sv") svPaint();
   if (v === "rx") rxPaint();
+  if (v === "check") checkPaint();
   /* 실태조사서에서 바꾼 소집일자·연가 일수를 요원 화면의 남은 연가에 바로 반영 */
   if (v === "person") paintPerson();
   if (v === "obs") fitObsPreview();
@@ -1018,6 +1126,17 @@ document.addEventListener("click", e => {
 addEventListener("hashchange", () => { const raw = location.hash.slice(1), v = viewOf(raw); if (v && (v !== curView() || raw !== v)) showView(v, v === curView()); });
 
 /* ---------- 화면 ---------- */
+/* 달 기록 되돌리기(2026-12-26): '달력 기본값으로'와 캡처 넣기 바로 전의 날짜 기록을 창을 닫을 때까지 기억함. 되돌리면 지금 것과 맞바꿔 다시 되돌릴 수 있음 */
+const undoMap = {};
+let infoOpen = false, resetArm = "";
+const monthSnap = r => JSON.stringify({days: r.days || null, src: r.src || "", sp: r.sp || {}});
+function keepUndo(ym, pid){ undoMap[ym + "|" + pid] = {db, snap: monthSnap(rec(ym, pid, true))}; }
+const undoOf = (ym, pid) => { const u = undoMap[ym + "|" + pid]; return u && u.db === db ? u : null; };
+function undoMonth(ym, pid){
+  const u = undoOf(ym, pid); if (!u) return;
+  const r = rec(ym, pid, true), now = monthSnap(r);
+  Object.assign(r, JSON.parse(u.snap)); u.snap = now;
+}
 function paintChips(people = attendancePeople(cur.ym)){
   const box = $("chips");
   if (!db.people.length) { box.innerHTML = '<span class="muted">사진을 올리면 합계표의 요원이 자동으로 추가됩니다. 직접 추가해도 됩니다.</span>'; return; }
@@ -1028,6 +1147,7 @@ function paintChips(people = attendancePeople(cur.ym)){
       (dim ? ' title="이번 달 날짜별 기록 없음"' : "") + '>' + esc(p.name || "이름 없음") + '</button>';
   }).join("");
 }
+const infoLine = p => [isoOK(p.start) ? "소집 " + fmtIso(p.start) : "", fareOf(p) ? "교통비 " + won(fareOf(p)) + "원" : "", p.dept || ""].filter(Boolean).join(" · ");
 function paintPerson(){
   const box = $("person"), p = person(cur.pid);
   if (!p) { box.innerHTML = ""; return; }
@@ -1039,9 +1159,12 @@ function paintPerson(){
   let chkHtml = "";
   if (chk) {
     const P = chk.p;
-    chkHtml = '<div class="row muted">포털 합계: 출근일수 ' + (P.workdays ?? "-") + ' · 정상출근 ' + (P.normal ?? "-") + (P.night ? ' · 야간 ' + P.night : "") + ' · 연가 ' + (P.annual ?? 0) + ' · 병가 ' + (P.sick ?? 0) + (P.sickDuty ? ' · 병가(공무) ' + P.sickDuty : "") + (P.absent ? ' · 무단결근 ' + P.absent : "") + ' · 특별휴가 ' + (P.special ?? 0) +
-      (chk.diffs.length ? ' <span class="tag warn">달력과 다름: ' + esc(chk.diffs.join(", ")) + '</span>' : ' <span class="tag ok">달력과 같음</span>') + '</div>';
+    chkHtml = '<div class="row muted">' + (P ? '포털 합계: 출근일수 ' + (P.workdays ?? "-") + ' · 정상출근 ' + (P.normal ?? "-") + (P.night ? ' · 야간 ' + P.night : "") + ' · 연가 ' + (P.annual ?? 0) + ' · 병가 ' + (P.sick ?? 0) + (P.sickDuty ? ' · 병가(공무) ' + P.sickDuty : "") + (P.absent ? ' · 무단결근 ' + P.absent : "") + ' · 특별휴가 ' + (P.special ?? 0) : "") +
+      (chk.bad ? ' <span class="tag warn wrap-ok">포털과 다름: ' + esc(portalDiffText(chk)) + '</span>' : ' <span class="tag ok">' + portalSame(chk) + '</span>') + '</div>';
   }
+  /* 소집일자가 잘못 들어가면 적어 둔 휴가가 안 보이므로 알림 */
+  const hid = r && r.days ? Object.keys(r.days).filter(d => notYet(p, ym + "-" + pad(+d)) && KIND[r.days[d]]) : [];
+  const preTag = hid.length ? '<span class="tag warn">소집일자 전이라 안 보이는 기록 ' + hid.length + '일 · 소집일자를 확인해 주세요</span>' : "";
   const first = wday(ym, 1);
   let cal = ["일","월","화","수","목","금","토"].map((w,i) => '<div class="wd' + (i===0 ? " sun" : "") + '">' + w + '</div>').join("");
   for (let i = 0; i < first; i++) cal += '<div class="day blank"></div>';
@@ -1064,6 +1187,8 @@ function paintPerson(){
   box.innerHTML =
     '<div class="row" style="justify-content:space-between"><h2>' + esc(p.name || "이름 없음") + ' · ' + y + '년 ' + m + '월</h2>' +
       '<div class="row">' + src + '<button type="button" class="sm" id="printOne">복무상황부 파일</button><span id="delWrap"><button type="button" class="sm danger" id="delP">요원 삭제</button></span></div></div>' +
+    /* 가끔 고치는 칸은 접어 두고 캡처 칸과 달력을 위로(2026-12-26 사용자 요청) */
+    '<details class="pinfo" id="pInfo"' + (infoOpen ? " open" : "") + '><summary>인적사항 · 관찰일지 기본값 <span class="muted">' + esc(infoLine(p)) + '</span>' + (isoOK(p.start) ? "" : ' <span class="tag warn">소집일자 없음</span>') + '</summary>' +
     '<div class="row">' +
       '<label class="f">성명<input type="text" id="p_name" value="' + esc(p.name) + '"></label>' +
       '<label class="f">연락처<input type="tel" id="p_phone" value="' + esc(p.phone || "") + '"></label>' +
@@ -1073,20 +1198,23 @@ function paintPerson(){
       '<label class="f">근무지<input type="text" id="p_place" value="' + esc(p.place || "") + '" placeholder="' + esc(db.set.place) + '"></label>' +
       '<label class="f" style="flex:0 1 180px">1일 교통비(원)<input type="number" id="p_fare" min="0" step="100" inputmode="numeric" value="' + (fareOf(p) || "") + '" placeholder="예: 3300"></label>' +
       '<label class="f" style="flex:0 1 160px">소집일자<input type="date" id="p_start" value="' + esc(isoOK(p.start) ? p.start : "") + '"></label>' +
-    '</div>' + leaveHtml(p) +
+    '</div>' +
     '<div class="row"><span class="muted" style="font-size:12px;flex:0 0 auto">관찰일지 기본값</span>' +
       '<label class="f">배치부서<input type="text" id="p_dept" value="' + esc(p.dept || "") + '"' + COMBO_ATTR() + '></label>' +
       '<label class="f" style="flex:2 1 200px">근무내용<input type="text" id="p_work" value="' + esc(p.work || "") + '"' + COMBO_ATTR("work") + '></label>' +
       '<label class="f" style="flex:0 1 120px">평소 출근<input type="text" id="p_tin" inputmode="numeric" value="' + esc(p.tin || "") + '" placeholder="비워 두기"></label>' +
       '<label class="f" style="flex:0 1 120px">평소 퇴근<input type="text" id="p_tout" inputmode="numeric" value="' + esc(p.tout || "") + '" placeholder="예: 18:00"></label>' +
     '</div>' +
+    '</details>' +
     '<div id="pzone" tabindex="0" role="button" aria-label="' + esc(p.name) + ' 님 근태현황 캡처 붙여 넣기">' +
       '<span class="pz-t"><strong>' + esc(p.name || "이 요원") + ' 님 근태 캡처 넣기</strong><span class="muted">포털에서 ' + esc(p.name || "이 요원") + ' 님을 누르고 캡처 → 이 칸을 누르고 Ctrl+V (PNG 끌어 놓기도 됨, 포털 연가·병가 표 캡처도 됨) <span class="pz-ready">· 붙여 넣을 준비 완료</span></span></span>' +
       '<span class="row"><button type="button" class="sm" id="pPick">그림 파일 고르기</button><input type="file" id="pfile" accept="image/*" hidden></span></div>' +
-    (pMsg && pMsg.pid === p.id ? '<div class="pmsg' + (pMsg.err ? " err" : "") + '" id="pMsg">' + pMsg.html + '</div>' : "") +
-    '<div class="row" style="justify-content:space-between"><h3>날짜별 근무</h3><button type="button" class="sm" id="resetDays">달력 기본값으로</button></div>' +
+    cmpHtml(p, ym) + (pMsg && pMsg.pid === p.id ? '<div class="pmsg' + (pMsg.err ? " err" : "") + '" id="pMsg">' + pMsg.html + '</div>' : "") +
+    '<div class="row" style="justify-content:space-between"><h3>날짜별 근무</h3><span class="row">' + preTag + (undoOf(ym, p.id) ? '<button type="button" class="sm" id="undoDays">되돌리기</button>' : "") +
+      '<button type="button" class="sm' + (resetArm === ym + "|" + p.id ? ' danger' : '') + '" id="resetDays">' + (resetArm === ym + "|" + p.id ? "한 번 더 누르면 이 달 기록을 비움" : "달력 기본값으로") + '</button></span></div>' +
     chkHtml +
     '<div class="cal" id="cal">' + cal + '</div>' +
+    leaveHtml(p) +
     '<h3>근무상황</h3>' +
     '<div class="scroll"><table class="t" id="rows"><thead><tr><th>종별</th><th>기간 또는 일시</th><th>사유 또는 용무</th><th>직무수행 태도</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
     '<div class="row" style="justify-content:space-between"><h3>보수명세서 근무상황</h3><div class="row">' + (anyAdj ? '<span class="tag">직접 고친 칸 있음</span><button type="button" class="sm" id="adjReset">자동 계산으로</button>' : "") + '<button type="button" class="sm" id="copyOne">숫자 복사</button></div></div>' +
@@ -1100,10 +1228,14 @@ function paintAll(){
   if (!db.people.length) { $("allTable").innerHTML = '<tbody><tr><td class="muted">요원이 없습니다.</td></tr></tbody>'; return; }
   let h = '<thead><tr><th>순서</th><th>성명</th>' + COLS.map(([, n]) => '<th class="num">' + n.replace("30일 이내 ", "").replace("30일초과 ", "30일초과<br>") + '</th>').join("") + '<th class="num">1일<br>교통비</th><th class="num">교통비</th><th>포털</th></tr></thead><tbody>';
   let fareSum = 0;
-  const list = monthPeople(ym), gone = db.people.filter(p => !list.includes(p));
+  const list = monthPeople(ym), gone = db.people.filter(p => !activeIn(p, ym)), yet = db.people.filter(p => !startedBy(p, ym));
+  /* 다른 달의 알림(‘그래도 복사’ 등)이 남지 않게 */
+  if ($("allStatus").dataset.ym !== ym) { $("allStatus").innerHTML = ""; $("allStatus").dataset.ym = ym; }
   list.forEach((p, i) => {
     const cn = counts(ym, p.id).val, chk = portalCheck(ym, p.id), r = rec(ym, p.id);
-    const st = !(r && r.days) ? '<span class="tag">기본값</span>' : (chk ? (chk.diffs.length ? '<span class="tag warn">다름</span>' : '<span class="tag ok">같음</span>') : "");
+    const odd = tally(daysOf(ym, p.id), ym).확인, adj = r && COLS.some(([k]) => r.adj[k] != null && r.adj[k] !== "");
+    const st = (!(r && r.days) ? '<span class="tag warn">기록 없음</span>' : (chk ? (chk.bad ? '<span class="tag warn" title="' + esc(portalDiffText(chk)) + '">다름</span>' : '<span class="tag ok">' + (chk.byDay ? "같음" : "합계 같음") + '</span>') : "")) +
+      (odd ? ' <span class="tag warn">확인 ' + odd + '일</span>' : "") + (adj ? ' <span class="tag">직접 고침</span>' : "");
     h += '<tr><td style="white-space:nowrap"><button type="button" class="sm" data-up="' + p.id + '" aria-label="위로"' + (i===0 ? " disabled" : "") + '>▲</button> <button type="button" class="sm" data-down="' + p.id + '" aria-label="아래로"' + (i===list.length-1 ? " disabled" : "") + '>▼</button></td><td>' + esc(p.name) + '</td>' +
       COLS.map(([k]) => '<td class="num">' + cn[k] + '</td>').join("") +
       '<td class="num">' + (fareOf(p) ? won(fareOf(p)) : '<span class="muted">-</span>') + '</td><td class="num">' + (fareOf(p) ? won(fareOf(p) * cn.out) : '<span class="muted">-</span>') + '</td><td>' + st + '</td></tr>';
@@ -1111,6 +1243,7 @@ function paintAll(){
   });
   h += '<tr><td></td><td><strong>합계</strong></td>' + COLS.map(() => '<td></td>').join("") + '<td></td><td class="num"><strong>' + won(fareSum) + '</strong></td><td></td></tr>';
   if (gone.length) h += '<tr><td></td><td colspan="' + (COLS.length + 4) + '" class="muted">' + m + '월 전에 소집해제해서 빠진 요원: ' + esc(gone.map(p => p.name || "이름 없음").join(", ")) + '</td></tr>';
+  if (yet.length) h += '<tr><td></td><td colspan="' + (COLS.length + 4) + '" class="muted">아직 소집 전이라 빠진 요원: ' + esc(yet.map(p => p.name || "이름 없음").join(", ")) + '</td></tr>';
   $("allTable").innerHTML = h + '</tbody>';
 }
 function paintSet(){
@@ -1134,7 +1267,7 @@ const calWork = (ym, d) => !isHoli(ym, d);
 function calNote(ym, d, c){ return CAL_SHOW.has(c) || (c === "휴일" && calWork(ym, d)) || (c === "출근" && !calWork(ym, d)); }
 function calLabel(c, ym, d, pid){ const sp = c === "특휴" && pid ? spOf(ym, pid, d) : ""; return sp ? SP[sp].cell : c === "출근" ? "휴일 출근" : c === "확인" ? "확인 필요" : c === "해제" ? "소집해제" : SHORT[c] || c; }
 /* 전체 요원: 그 달(연도별은 그 해)에 하루라도 복무한 요원만. 한 명을 고르면 그 요원 */
-function calPids(mode){ const w = db.ui.calWho; if (w && person(w)) return [w]; const ym = mode === "year" ? ymParts(cur.ym)[0] + "-01" : cur.ym; return db.people.filter(p => activeIn(p, ym)).map(p => p.id); }
+function calPids(mode){ const w = db.ui.calWho; if (w && person(w)) return [w]; const ym = mode === "year" ? ymParts(cur.ym)[0] + "-01" : cur.ym; return (mode === "year" ? db.people.filter(p => activeIn(p, ym)) : monthPeople(ym)).map(p => p.id); }
 const calHas = (ym, pid) => !!(rec(ym, pid) || {}).days;
 function ymShift(ym, n){ let [y, m] = ymParts(ym); m += n; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return y + "-" + pad(m); }
 const calCount = (c, k) => k === "half" ? (c.반연 || 0) + (c.반병 || 0) : k === "late" ? (c.지각 || 0) + (c.조퇴 || 0) + (c.외출 || 0) : k === "공가" ? (c.공가 || 0) + (c.공시 || 0) / 2 : (c[k] || 0);
@@ -1480,15 +1613,15 @@ function paint(){
   if (!people.some(p => p.id === cur.pid)) cur.pid = people[0]?.id || "";
   db.ui.ym = cur.ym; db.ui.pid = cur.pid;
   $("month").value = cur.ym;
-  paintChips(people); paintPerson(); calPaint(); rxPaint(); paintAll(); paintObs(); eduPaint(); svPaint(); save();
+  paintChips(people); paintPerson(); calPaint(); rxPaint(); checkPaint(); paintAll(); paintObs(); eduPaint(); svPaint(); save();
 }
 
 /* ---------- 요원 화면 이벤트 ---------- */
 $("month").addEventListener("change", e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { cur.ym = e.target.value; paint(); } });
-$("chips").addEventListener("click", e => { const b = e.target.closest("[data-pid]"); if (b) { cur.pid = b.dataset.pid; pMsg = null; pPending = null; paint(); } });
+$("chips").addEventListener("click", e => { const b = e.target.closest("[data-pid]"); if (b) { resetArm = ""; cur.pid = b.dataset.pid; pMsg = null; pPending = null; paint(); } });
 $("addP").addEventListener("click", () => {
   const p = {id:uid(), name:"새 요원", phone:"", org:"", field:"", type:"", place:""};
-  db.people.push(p); cur.pid = p.id; paint();
+  db.people.push(p); cur.pid = p.id; infoOpen = true; paint();
   const n = $("p_name"); if (n) { n.focus(); n.select(); }
 });
 $("person").addEventListener("change", e => {
@@ -1523,9 +1656,17 @@ $("person").addEventListener("input", e => {
 });
 $("person").addEventListener("click", async e => {
   const id = e.target.id, p = person(cur.pid); if (!p) return;
-  if (id === "resetDays") { const r = rec(cur.ym, p.id); if (r) { r.days = null; r.src = ""; } paint(); }
+  const key = cur.ym + "|" + p.id;
+  if (id !== "resetDays" && resetArm) { resetArm = ""; const b = $("resetDays"); if (b) { b.textContent = "달력 기본값으로"; b.classList.remove("danger"); } }
+  if (id === "resetDays") {
+    const r = rec(cur.ym, p.id); if (!r || !r.days) return;
+    if (resetArm !== key) { resetArm = key; paintPerson(); return; }
+    resetArm = ""; keepUndo(cur.ym, p.id); r.days = null; r.src = ""; paint();
+    setPMsg(p.id, "이 달 날짜 기록을 달력 기본값으로 바꿨습니다. 잘못 눌렀으면 달력 위의 ‘되돌리기’를 누르세요. (창을 닫으면 되돌릴 수 없습니다)");
+  }
+  else if (id === "undoDays") { undoMonth(cur.ym, p.id); paint(); setPMsg(p.id, "바로 전 날짜 기록으로 되돌렸습니다. ‘되돌리기’를 한 번 더 누르면 다시 바뀝니다."); }
   else if (id === "adjReset") { const r = rec(cur.ym, p.id); if (r) r.adj = {}; paint(); }
-  else if (id === "copyOne") { const v = counts(cur.ym, p.id).val; await copyText(COLS.map(([k]) => v[k]).join("\t"), $("pStatus"), "복사했습니다. 보수명세서의 해당 요원 ‘출근일수’ 칸을 누르고 붙여 넣으세요."); }
+  else if (id === "copyOne" || id === "copyOneGo") { if (id === "copyOne" && payWarn([p], $("pStatus"), "copyOneGo")) return; const v = counts(cur.ym, p.id).val; await copyText(COLS.map(([k]) => v[k]).join("\t"), $("pStatus"), "복사했습니다. 보수명세서의 해당 요원 ‘출근일수’ 칸을 누르고 붙여 넣으세요."); }
   else if (id === "printOne") { await saveForms([p], $("pStatus")); }
   else if (id === "delP") {
     $("delWrap").innerHTML = '<span class="confirm"><span class="muted">' + esc(p.name) + ' 님의 모든 달 기록을 지울까요?</span><button type="button" class="sm danger" id="delYes">지우기</button><button type="button" class="sm" id="delNo">그대로 두기</button></span>';
@@ -1551,10 +1692,20 @@ $("allTable").addEventListener("click", e => {
   const i = db.people.indexOf(list[k]), j = db.people.indexOf(o);
   [db.people[i], db.people[j]] = [db.people[j], db.people[i]]; paint();
 });
-$("copyAll").addEventListener("click", () => {
+/* 복사 전 알림: 볼 것이 있으면 복사하지 않고 알려 준 뒤 '그래도 복사'를 눌러야 복사함 */
+function payWarn(list, el, goId){
+  const bad = list.map(p => ({p, why: payIssues(p, cur.ym)})).filter(x => x.why.length);
+  if (!bad.length) return false;
+  el.className = "status err";
+  el.innerHTML = '<strong>아직 복사하지 않았습니다. 먼저 확인해 주세요.</strong><ul class="pw">' + bad.map(x => '<li><strong>' + esc(x.p.name || "이름 없음") + '</strong>: ' + x.why.map(esc).join(" / ") + '</li>').join("") + '</ul><button type="button" class="sm" id="' + goId + '">확인했음 · 그래도 복사</button>';
+  return true;
+}
+$("allStatus").addEventListener("click", e => { if (e.target.id === "copyAllGo") copyAll(); });
+$("copyAll").addEventListener("click", () => { if (!payWarn(monthPeople(cur.ym), $("allStatus"), "copyAllGo")) copyAll(); });
+function copyAll(){
   const txt = monthPeople(cur.ym).map(p => { const v = counts(cur.ym, p.id).val; return COLS.map(([k]) => v[k]).join("\t"); }).join("\n");
   copyText(txt, $("allStatus"), "복사했습니다. 표의 순서가 보수명세서 요원 순서와 같은지 확인한 뒤, 첫 요원의 ‘출근일수’ 칸에 붙여 넣으세요.");
-});
+}
 $("printAll").addEventListener("click", () => saveForms(monthPeople(cur.ym), $("allStatus")));
 
 /* 기본값 */
@@ -1750,8 +1901,8 @@ function obsDayRec(iso, make){
   db.obs[iso].rows = db.obs[iso].rows || {};
   return db.obs[iso];
 }
-/* 그날 관찰일지에 올릴 요원: 소집해제한 날부터는 뺌 */
-function obsPeople(iso){ return db.people.filter(p => !servedOut(p, iso)); }
+/* 그날 관찰일지에 올릴 요원: 소집 전과 소집해제한 날부터는 뺌 */
+function obsPeople(iso){ return db.people.filter(p => !notYet(p, iso) && !servedOut(p, iso)); }
 function obsOrgDefault(){ return db.set.org || ((db.people.find(p => p.org) || {}).org) || ""; }
 /* 그날 달력과 요원 기본값으로 만든 한 줄 */
 function obsDefault(p, iso){
@@ -1871,7 +2022,7 @@ function paintObs(){
     '<tr><th>출근</th><th>퇴근</th></tr></thead><tbody>';
   const people = obsPeople(iso);
   if (!db.people.length) html += '<tr><td colspan="8" class="nm muted">요원을 먼저 추가하세요.</td></tr>';
-  else if (!people.length) html += '<tr><td colspan="8" class="nm muted">이 날 근무하는 요원이 없습니다(모두 소집해제).</td></tr>';
+  else if (!people.length) html += '<tr><td colspan="8" class="nm muted">이 날 근무하는 요원이 없습니다(소집 전이거나 소집해제).</td></tr>';
   let n = 0;
   people.forEach(p => {
     const r = obsRow(p, iso);
@@ -4089,10 +4240,64 @@ function findOrAdd(name, fuzzy){
 }
 /* 날짜 목록을 요원 달력에 넣음. 글자 인식으로 읽은 목록에서 빠진 평일은 휴일이 아니라 '확인 필요'로 둠 */
 function fillDays(pid, r, ym){
-  const R = rec(ym, pid, true), days = {};
-  for (let d = 1; d <= dim(ym); d++) days[d] = r.ocr && !isHoli(ym, d) ? "확인" : "휴일";
-  r.days.forEach(x => { const [y, m, d] = x.date.split("-").map(Number); if (y + "-" + pad(m) === ym && d >= 1 && d <= dim(ym)) days[d] = mapKind(x.kind); });
+  const R = rec(ym, pid, true), days = {}, got = capDays(r, ym);
+  for (let d = 1; d <= dim(ym); d++) days[d] = got[d] || (r.ocr && !isHoli(ym, d) ? "확인" : "휴일");
   R.days = keepEnd(R.days, days); R.src = "사진";
+}
+/* 캡처에서 읽은 그 달의 날짜 → 상태 */
+function capDays(r, ym){
+  const o = {};
+  r.days.forEach(x => { const [y, m, d] = x.date.split("-").map(Number); if (y + "-" + pad(m) === ym && d >= 1 && d <= dim(ym)) o[d] = mapKind(x.kind); });
+  return o;
+}
+/* 읽은 포털 날짜를 비교용으로 기억(못 읽은 날은 빼고, 새로 읽은 날만 바꿈) */
+function keepPortalDays(ym, pid, got){
+  const R = rec(ym, pid, true);
+  Object.keys(got).forEach(d => { if (got[d] !== "확인") { R.pd = R.pd || {}; R.pd[d] = got[d]; } });
+}
+/* ---------- 캡처를 넣기 전 날짜별 비교 (2026-12-26 사용자 요청) ----------
+   그 달 날짜 기록이 이미 있으면 바로 바꾸지 않고, 다른 날만 보여 주고 바꿀 날을 고르게 함.
+   처음 표시: 출근·휴일·확인 필요·근무편성이던 날은 '포털대로', 손으로 넣은 휴가 등은 '그대로'(반일병가는 포털에 나오지 않음).
+   못 읽은 날은 지금 기록을 그대로 둠 */
+const CMP_SOFT = new Set(["출근","휴일","확인","예정"]);
+let pCmp = null;
+function cmpDiffs(c){
+  const p = person(c.pid), R = rec(c.ym, c.pid), got = capDays(c.r, c.ym), diffs = [], unread = [];
+  if (!p || !R || !R.days) return {diffs, unread};
+  for (let d = 1; d <= dim(c.ym); d++) {
+    const iso = c.ym + "-" + pad(d), old = R.days[d];
+    if (notYet(p, iso) || servedOut(p, iso)) continue;
+    let nw = got[d], note = "";
+    if (!nw || nw === "확인") {
+      if (nw || !isHoli(c.ym, d)) { if (old !== "확인") unread.push(d); continue; }
+      if (old === "휴일") continue;
+      nw = "휴일"; note = "포털 목록에 없는 휴일";
+    }
+    if (sameCode(old, nw)) continue;
+    if (old === "반병") note = "반일병가는 포털에 안 나옴";
+    diffs.push({d, old, nw, note, pick: c.pick[d] != null ? c.pick[d] : !note && CMP_SOFT.has(old)});
+  }
+  return {diffs, unread};
+}
+const cmpNow = (pid, ym) => pCmp && pCmp.db === db && pCmp.pid === pid && pCmp.ym === ym ? pCmp : null;
+function cmpHtml(p, ym){
+  const c = cmpNow(p.id, ym); if (!c) return "";
+  const {diffs, unread} = cmpDiffs(c), n = diffs.filter(x => x.pick).length;
+  return '<div class="cmp" id="pCmp" role="region" aria-label="포털과 다른 날"><div class="row"><strong>포털 캡처와 다른 날 ' + diffs.length + '일</strong><span class="muted">아직 바꾸지 않았습니다. 포털대로 바꿀 날만 고르세요.</span></div>' +
+    '<div class="scroll"><table class="t"><thead><tr><th>날짜</th><th>지금 기록</th><th>포털 캡처</th><th>포털대로</th></tr></thead><tbody>' +
+    diffs.map(x => '<tr' + (x.pick ? ' class="on"' : '') + '><td>' + rxDay(ym + "-" + pad(x.d)) + '</td><td>' + esc(codeName(x.old)) + '</td><td>' + esc(codeName(x.nw)) + (x.note ? ' <span class="muted">(' + x.note + ')</span>' : '') + '</td><td><label><input type="checkbox" data-cmp="' + x.d + '"' + (x.pick ? " checked" : "") + ' aria-label="' + x.d + '일 포털대로 바꾸기"> 바꾸기</label></td></tr>').join("") +
+    '</tbody></table></div>' + (unread.length ? '<div class="muted">캡처에서 못 읽어 그대로 두는 날: ' + unread.map(d => d + "일").join(", ") + '</div>' : "") +
+    '<div class="row"><button type="button" class="pri" id="cmpGo">' + (n ? "고른 " + n + "일 바꾸기" : "모두 지금 기록 그대로 두기") + '</button><button type="button" class="sm" id="cmpAll">모두 포털대로 고르기</button><button type="button" class="sm" id="cmpNone">모두 그대로 고르기</button><button type="button" class="sm" id="cmpClose">바꾸지 않고 닫기</button></div></div>';
+}
+function cmpApply(c){
+  const {diffs} = cmpDiffs(c), pick = diffs.filter(x => x.pick), R = rec(c.ym, c.pid, true);
+  if (pick.length) {
+    keepUndo(c.ym, c.pid);
+    pick.forEach(x => { R.days[x.d] = x.nw; if (R.sp) delete R.sp[x.d]; });
+    R.src = "사진";
+  }
+  pCmp = null;
+  capDone(c.pid, c.ym, c.r, c.lv, pick.length ? "바꿈" : "그대로 둠", pick.map(x => x.d + "일 " + codeName(x.old) + "→" + codeName(x.nw)).join(", "));
 }
 /* 캡처·스캔으로 달을 다시 넣어도 직접 고른 '소집해제'는 남김(포털 근태현황에는 소집해제 날이 없음) */
 function keepEnd(old, days){ if (old) Object.keys(old).forEach(d => { if (old[d] === "해제" && days[d] !== undefined) days[d] = "해제"; }); return days; }
@@ -4398,10 +4603,15 @@ function svApplyCapture(p, capture){
   if (portal && !older) p.svPortal = portal.summary;
   const end = endOf(p.id);
   let count = 0;
+  const kept = [], seen = new Set();
   for (const [iso, code] of capture.days) {
     if (end && iso >= end) continue;
     const ym = iso.slice(0, 7), d = +iso.slice(8);
     const r = rec(ym, p.id, true);
+    keepPortalDays(ym, p.id, {[d]: code});
+    if (!seen.has(ym)) { seen.add(ym); keepUndo(ym, p.id); }
+    /* 손으로 넣은 휴가 등(반일병가처럼 포털에 없는 것)은 덮지 않고 알림. 바꾸려면 요원별 근태에서 비교해 고름 */
+    if (r.days && !CMP_SOFT.has(r.days[d]) && !sameCode(r.days[d], code)) { kept.push(rxMD(iso)); continue; }
     if (!r.days) {
       r.days = defDays(ym);
       for (const day of Object.keys(r.days)) if (r.days[day] !== "휴일") r.days[day] = "확인";
@@ -4417,7 +4627,8 @@ function svApplyCapture(p, capture){
   svCaptureMessage(p.name + " 님 " + (portal ? (older ? "기존의 더 최근 포털 누계를 유지했습니다." : "포털 누계를 반영했습니다.") : "") +
     (count || !portal ? (portal ? " " : "") + "근태 " + count + "일을 반영했습니다." : "") +
     (capture.unknown ? " 구분을 읽지 못한 날짜 " + capture.unknown + "일은 제외했습니다." : "") +
-    (count < capture.days.size ? " 소집해제일부터는 제외했습니다." : "") +
+    (kept.length ? " 지금 기록과 달라 바꾸지 않은 날: " + kept.join(", ") + ". 바꾸려면 요원별 근태에 같은 캡처를 넣어 고르세요." : "") +
+    (count + kept.length < capture.days.size ? " 소집해제일부터는 제외했습니다." : "") +
     (after ? " 조사일 이후 " + after + "일은 현황 표에서 제외됩니다." : "") +
     (startConflict ? " 캡처의 소집일자(" + portal.start + ")와 저장된 소집일자가 다릅니다. 표에서 확인하세요." :
       !p.start && !portal ? " 1년차 연가를 계산하려면 표에 소집일자를 입력하세요." : ""));
@@ -4551,7 +4762,21 @@ function putForPerson(pid, rs, force){
   }
   pPending = null;
   const ym = r.ym || ym0;
+  keepPortalDays(ym, pid, capDays(r, ym));
+  pCmp = null;
+  const R = rec(ym, pid, true);
+  if (R.days) {
+    const c = {db, pid, ym, r, lv, pick: {}};
+    if (cmpDiffs(c).diffs.length) { pCmp = c; pMsg = null; cur.ym = ym; cur.pid = pid; paint(); return; }
+    capDone(pid, ym, r, lv, "바꾼 날 없음", "");
+    return;
+  }
   fillDays(pid, r, ym);
+  capDone(pid, ym, r, lv, "넣음", "");
+}
+/* 캡처를 넣은 뒤: 연가·병가 기준을 정하고 결과를 알림 */
+function capDone(pid, ym, r, lv, head, what){
+  const p = person(pid);
   /* 날짜를 먼저 넣은 뒤 연가·병가 기준을 정함(캡처의 앞날 휴가는 포털 숫자에 들어 있으므로 다시 세지 않게) */
   const lvMsg = lv ? " " + leavePut(p, lv) : "";
   cur.ym = ym; cur.pid = pid; paint();
@@ -4560,8 +4785,8 @@ function putForPerson(pid, rs, force){
   /* 확인 필요한 날: 무엇을 읽었는지 함께 보여 줌(못 읽은 날은 '못 읽음') */
   const odd = [], dd = daysOf(ym, pid);
   for (let d = 1; d <= dim(ym); d++) if (dd[d] === "확인") { const x = r.days.find(z => z.date === ym + "-" + pad(d)); odd.push(d + "일 " + (x ? "‘" + x.kind + "’" : "못 읽음")); }
-  setPMsg(pid, '<span class="tag ok">넣음</span> ' + ym.replace("-", "년 ") + "월: " + esc(parts) +
-    (chk ? (chk.diffs.length ? ' <span class="tag warn">포털과 다름: ' + esc(chk.diffs.join(", ")) + '</span>' : ' <span class="tag ok">포털과 같음</span>') : "") +
+  setPMsg(pid, '<span class="tag ok">' + head + '</span> ' + (what ? "<strong>" + esc(what) + "</strong> · " : "") + ym.replace("-", "년 ") + "월: " + esc(parts) +
+    (chk ? (chk.bad ? ' <span class="tag warn wrap-ok">포털과 다름: ' + esc(portalDiffText(chk)) + '</span>' : ' <span class="tag ok">' + portalSame(chk) + '</span>') : "") +
     (odd.length ? ' <span class="tag warn">확인 필요: ' + esc(odd.slice(0, 5).join(", ")) + (odd.length > 5 ? " 외 " + (odd.length - 5) + "일" : "") + ' (달력 빨간 테두리)</span>' : "") + ' <span class="muted">· 관찰일지에도 반영(미리 쓴 특이사항은 그대로)</span>' + lvMsg, false);
 }
 async function readForPerson(files){
@@ -4576,8 +4801,20 @@ async function readForPerson(files){
 }
 $("person").addEventListener("click", e => {
   if (e.target.id === "pPick") { e.stopPropagation(); $("pfile").click(); }
+  else if (["cmpGo","cmpAll","cmpNone","cmpClose"].includes(e.target.id)) {
+    const c = cmpNow(cur.pid, cur.ym); if (!c) return;
+    if (e.target.id === "cmpGo") { cmpApply(c); return; }
+    if (e.target.id === "cmpClose") { pCmp = null; setPMsg(c.pid, "바꾸지 않고 닫았습니다. 포털과 다른 날은 달력 위에 남겨 둡니다."); return; }
+    cmpDiffs(c).diffs.forEach(x => { c.pick[x.d] = e.target.id === "cmpAll"; }); paintPerson();
+  }
+  else if (e.target.closest && e.target.closest("#pInfo > summary")) infoOpen = !$("pInfo").open;
   else if (e.target.id === "pForce" && pPending) { const pp = pPending; pPending = null; putForPerson(pp.pid, pp.rs, true); }
   else if (e.target.closest && e.target.closest("#pzone") && e.target.tagName !== "BUTTON") $("pzone").focus();
+});
+$("person").addEventListener("change", e => {
+  const c = e.target.dataset.cmp && cmpNow(cur.pid, cur.ym); if (!c) return;
+  const d = e.target.dataset.cmp; c.pick[d] = e.target.checked; paintPerson();
+  const box = document.querySelector('#pCmp [data-cmp="' + d + '"]'); if (box) box.focus({preventScroll: true});
 });
 $("person").addEventListener("change", e => { if (e.target.id === "pfile") { const fs = [...e.target.files]; e.target.value = ""; readForPerson(fs); } });
 ["dragenter","dragover"].forEach(t => $("person").addEventListener(t, e => { const z = e.target.closest && e.target.closest("#pzone"); if (z) { e.preventDefault(); z.classList.add("over"); } }));
