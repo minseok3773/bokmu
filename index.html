@@ -218,7 +218,10 @@ table.t td.warn{color:var(--warn);font-weight:700}
 #calSum button,#svTable td:nth-child(2){white-space:nowrap}
 /* 처방전(병가 서류 대조) */
 #rxWho{width:auto;max-width:160px;padding:3px 6px;font-size:13px}
-#rxMissing{gap:6px}
+#rxMissing{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.rx-g{border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+.rx-g .row{gap:6px}
+.rx-g [data-rxall]:not(.danger){border-color:var(--accent);color:var(--accent);font-weight:600}
 .rx-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .rx-card + .rx-card{margin-top:12px}
 .rx-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
@@ -271,7 +274,8 @@ table.t tr.off td{opacity:.5}
 .leave .lv.y strong{color:var(--s-leave-ink)}
 .leave .lv.s strong{color:var(--s-sick-ink)}
 .leave .lv.p strong{color:var(--s-special-ink)}
-.leave .lv.over strong{color:var(--warn)}
+.leave .lv.over strong,.lowsick{color:var(--warn)}
+.leave .lv.over{border-color:var(--warn)}
 .leave .lv-src{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
 .leave .lv-form{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;border-top:1px dashed var(--line);padding-top:8px}
 @media (max-width:520px){.leave{grid-template-columns:1fr}}
@@ -418,7 +422,7 @@ details[open] > summary{margin-bottom:10px}
 
   <section class="panel" id="rxPanel" data-view="rx" hidden>
     <div class="band"><h2>처방전 · 병가 서류 대조</h2><div class="row"><select id="rxWho" aria-label="요원 고르기"></select></div></div>
-    <div class="row" id="rxMissing"></div>
+    <div id="rxMissing"></div>
     <div id="rxBody"></div>
     <div class="status" id="rxStatus"></div>
   </section>
@@ -660,7 +664,9 @@ const COLS = [["out","출근일수"],["annual","연가일수"],["sick","30일 �
 const HOLI = {
   2025:["01-01","01-27","01-28","01-29","01-30","03-01","03-03","05-05","05-06","06-03","06-06","08-15","10-03","10-05","10-06","10-07","10-08","10-09","12-25"],
   2026:["01-01","02-16","02-17","02-18","03-01","03-02","05-01","05-05","05-24","05-25","06-03","06-06","07-17","08-15","08-17","09-24","09-25","09-26","10-03","10-05","10-09","12-25"],
-  2027:["01-01","02-06","02-07","02-08","02-09","03-01","05-05","05-13","06-06","08-15","08-16","09-14","09-15","09-16","10-03","10-04","10-09","10-11","12-25","12-27"]
+  2027:["01-01","02-06","02-07","02-08","02-09","03-01","05-01","05-03","05-05","05-13","06-06","07-17","07-19","08-15","08-16","09-14","09-15","09-16","10-03","10-04","10-09","10-11","12-25","12-27"],
+  /* 2028년은 한국천문연구원 달력자료 기준(04-12 국회의원선거일, 10-05 추석·개천절이 겹쳐 대체공휴일). 월력요항이 나오면 다시 확인 */
+  2028:["01-01","01-26","01-27","01-28","03-01","04-12","05-01","05-02","05-05","06-06","07-17","08-15","10-02","10-03","10-04","10-05","10-09","12-25"]
 };
 
 const pad = n => String(n).padStart(2, "0");
@@ -733,6 +739,10 @@ function norm(d){
   d.survey = Object.assign({}, SV_DEF, d.survey && typeof d.survey === "object" ? d.survey : {});
   /* 병가 서류(2026-12-06 추가): [{id, pid, type, from, to, place, memo}] — 종류·날짜만, 서류 사진은 저장하지 않음. 예전 기록에는 없으므로 빈 목록 */
   d.docs = Array.isArray(d.docs) ? d.docs.filter(x => x && x.id && x.pid && /^\d{4}-\d{2}-\d{2}$/.test(x.from || "")) : [];
+  /* 종이 서류를 확인한 병가 날(2026-12-27 추가): {요원id: {날짜: 1}}. 예전 기록에는 없음 */
+  const ok0 = d.rxOk && typeof d.rxOk === "object" && !Array.isArray(d.rxOk) ? d.rxOk : {};
+  d.rxOk = {};
+  Object.keys(ok0).forEach(id => { const m = ok0[id]; if (m && typeof m === "object") Object.keys(m).forEach(iso => { if (m[iso] && /^\d{4}-\d{2}-\d{2}$/.test(iso)) (d.rxOk[id] = d.rxOk[id] || {})[iso] = 1; }); });
   /* 교육일지(2026-12-18 추가): {def:{teacher, place, t1, t2}, m:{"YYYY-MM":{date, t1, t2, teacher, place, count?, photos:[{id, w, h}]}}}.
      사진 자체는 IndexedDB('bokmu-photos')에 있고 여기에는 id와 크기만. 예전 기록에는 없으므로 빈 것으로 */
   const E = d.edu && typeof d.edu === "object" ? d.edu : {}, em = E.m && typeof E.m === "object" ? E.m : {};
@@ -752,8 +762,11 @@ function norm(d){
 /* 열 때 읽기. 읽지 못한 기록(모양이 깨졌거나 옮기는 코드가 실패)은 덮어쓰지 않게 bokmu.v1.broken에 따로 두고 띠로 알림.
    따로 두지 못하면(저장 공간 부족) 이번에 연 동안은 이 브라우저에 쓰지 않음(lsHold) */
 let db = blank(), loadErr = "", loadRaw = "", lsErr = "", lsHold = false;
+/* 이 창이 마지막으로 읽거나 쓴 글자(두 창을 함께 열었을 때 다른 창이 그 사이 저장했는지 봄, 아래 '두 창') */
+let lsSeen = null;
 try {
   const raw = localStorage.getItem(KEY);
+  lsSeen = raw;
   if (raw) {
     try { db = norm(JSON.parse(raw)); }
     catch (e) {
@@ -779,9 +792,67 @@ let clEmptyStart = false, clEmptyOff = false, clBrokenOff = false, clLoadArm = f
 function saveNow(){
   clearTimeout(saveT); saveT = 0;
   /* 저장 공간이 가득 차 못 쓰면(같은 사이트의 다른 프로그램과 나눠 씀) 맨 위 띠로 알림 */
-  if (!lsHold) { try { localStorage.setItem(KEY, JSON.stringify(db)); lsErr = ""; } catch (e) { lsErr = (e && e.name) || "Error"; } }
+  let joined = false;
+  if (!lsHold) {
+    try { joined = tabJoin(localStorage.getItem(KEY)); } catch (e) {}
+    try { const raw = JSON.stringify(db); localStorage.setItem(KEY, raw); lsSeen = raw; lsErr = ""; } catch (e) { lsErr = (e && e.name) || "Error"; }
+  }
   abSchedule(); clSchedule();
+  if (joined) tabPaint();
 }
+/* ---------- 두 창 (2026-12-27 사용자가 "1~9번 모두 고치기"를 고름) ----------
+   웹페이지를 두 창에서 열면, 먼저 연 창이 갖고 있던 예전 기록을 통째로 저장해 다른 창에서 넣은 휴가가 사라졌음.
+   쓰기 전에 다른 창이 바꾼 것이 있으면 합침: 마지막으로 본 기록(lsSeen)과 견주어 이 창에서 고친 칸은 이 창 것, 나머지는 다른 창 것.
+   같은 칸을 둘 다 고쳤으면 나중에 저장하는 창 것. 화면 위치(ui)는 창마다 따로 */
+const sameJson = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+function merge3(base, mine, their){
+  if (sameJson(mine, their) || sameJson(base, mine)) return their;
+  if (sameJson(base, their)) return mine;
+  const obj = v => !!v && typeof v === "object" && !Array.isArray(v), ids = v => Array.isArray(v) && v.every(x => x && typeof x === "object" && x.id);
+  if (obj(mine) && obj(their)) {
+    const b = obj(base) ? base : {}, out = {};
+    new Set([...Object.keys(their), ...Object.keys(mine)]).forEach(k => { const v = merge3(b[k], mine[k], their[k]); if (v !== undefined) out[k] = v; });
+    return out;
+  }
+  if (ids(mine) && ids(their)) {
+    const map = a => { const o = {}; (ids(a) ? a : []).forEach(x => { o[x.id] = x; }); return o; };
+    const b = map(base), m = map(mine), t = map(their), moved = !sameJson(Object.keys(b), Object.keys(m));
+    const order = new Set(moved ? [...Object.keys(m), ...Object.keys(t)] : [...Object.keys(t), ...Object.keys(m)]);
+    return [...order].map(id => merge3(b[id], m[id], t[id])).filter(x => x !== undefined);
+  }
+  return mine;
+}
+/* 다른 창이 저장한 기록(raw)을 이 창 기록에 합침. 합쳤으면 true. 브라우저 기록이 지워진 것(null)이나 읽지 못하는 글자는 합치지 않음 */
+function tabJoin(raw){
+  if (!raw || lsSeen === null || raw === lsSeen) return false;
+  let base, their;
+  try { base = JSON.parse(lsSeen); their = JSON.parse(raw); } catch (e) { return false; }
+  if (!their || typeof their !== "object") return false;
+  const ui = db.ui;
+  [base, their].forEach(x => { if (x) delete x.ui; });
+  const mine = Object.assign({}, db); delete mine.ui;
+  const next = norm(merge3(base, mine, their)); next.ui = ui;
+  const changed = !sameJson(Object.assign({}, next, {ui: null}), Object.assign({}, db, {ui: null}));
+  db = next; lsSeen = raw;
+  if (changed) migrateObs();
+  return changed;
+}
+/* 합친 뒤 다시 그림. 이 창에서 칸에 글자를 넣는 중이면 그 칸을 나간 뒤에. 다시 그리는 것만으로는 저장하지 않음(두 창이 서로 계속 저장하지 않게) */
+let tabWait = false;
+const tabTyping = () => { const a = document.activeElement; return !!a && document.hasFocus() && a.matches("input:not([type=checkbox]):not([type=file]),textarea,select") && !!a.closest(".wrap"); };
+function tabPaint(){
+  if (tabTyping()) { tabWait = true; return; }
+  tabWait = false;
+  const had = !!saveT;
+  paintSet(); paint();
+  if (!had) { clearTimeout(saveT); saveT = 0; }
+}
+document.addEventListener("focusout", () => { if (tabWait) setTimeout(() => { if (tabWait) tabPaint(); }, 250); });
+addEventListener("storage", e => {
+  if (e.key === CL_KEY) { clPeer(); return; }
+  if (e.key !== KEY || !e.newValue || lsHold) return;
+  if (tabJoin(e.newValue)) tabPaint();
+});
 function save(){ clearTimeout(saveT); saveT = setTimeout(saveNow, 200); }
 /* 창을 닫거나 다른 창으로 갈 때 남은 저장을 바로 함(자동 백업 파일도) */
 addEventListener("pagehide", () => { if (saveT) saveNow(); abFlush(); clFlush(); });
@@ -850,8 +921,21 @@ function autoCounts(days, ym){
     overA: 0, overS: 0
   };
 }
+/* 30일(한도)을 넘긴 병가 날(2026-12-27): 복무기간 동안 쓴 병가를 날짜 순서로 세어, 앞에서 이미 한도를 다 쓴 뒤의 하루 병가. 공무상병가는 세지 않음.
+   그날까지 쓴 양 = 지금까지 쓴 병가 전체 − 그날 뒤 달력의 병가(포털 숫자를 기준으로 둔 요원도 맞게). 반일병가는 한도에는 세지만 출근한 날이라 여기에는 넣지 않음 */
+function sickOver(pid, ym){
+  const p = person(pid); if (!p) return [];
+  const s = leaveStat(p); if (s.sick <= s.sickMax) return [];
+  let used = s.sick; const out = [];
+  leaveCal(pid, "", null, isoOK(p.start) ? p.start : "").filter(x => x.c === "병가").reverse().forEach(x => {
+    used -= x.h;
+    if (x.k === "병가" && used >= s.sickMax && x.iso.slice(0, 7) === ym) out.unshift(x.iso);
+  });
+  return out;
+}
 function counts(ym, pid){
-  const a = autoCounts(daysOf(ym, pid), ym), r = rec(ym, pid), out = {};
+  const a = autoCounts(daysOf(ym, pid), ym), r = rec(ym, pid), out = {}, over = sickOver(pid, ym).length;
+  a.sick -= over; a.overS = over;
   COLS.forEach(([k]) => out[k] = (r && r.adj && r.adj[k] != null && r.adj[k] !== "") ? Number(r.adj[k]) : a[k]);
   return {auto:a, val:out};
 }
@@ -871,7 +955,7 @@ function fareLine(p, ym){
      기준을 정할 때 이미 달력에 있던 앞날(오늘·기준일 뒤)의 휴가는 포털에서 승인돼 포털 숫자에 들어 있다고 보고 다시 세지 않음(known).
      기준이 없으면 소집일자부터 달력 기록만 셈.
    - 저장 p.leave = {at, src:"포털"|"직접", y1, y2, sick, sp, sickMax?, legal?, add?, known:{날짜:상태}} — 쓴 양은 시간(8시간 = 1일) */
-const SICK_DAYS = 30, LEAVE_KEYS = ["y1", "y2", "sick", "sp"], LEAVE_KIND = {연가:["연가",8], 병가:["병가",8], 특휴:["특휴",8], 반연:["연가",4], 반병:["병가",4]};   /* 상태 → [세는 칸, 시간] */
+const SICK_DAYS = 30, SICK_LOW = 5 * 8, LEAVE_KEYS = ["y1", "y2", "sick", "sp"], LEAVE_KIND = {연가:["연가",8], 병가:["병가",8], 특휴:["특휴",8], 반연:["연가",4], 반병:["병가",4]};   /* 상태 → [세는 칸, 시간] */
 function hrsText(h){ h = Math.round(Math.abs(Number(h) || 0)); const d = Math.floor(h / 8), r = h % 8; return (d ? d + "일" : "") + (r ? (d ? " " : "") + r + "시간" : "") || "0일"; }
 const leftText = h => hrsText(h) + (h < 0 ? " 초과" : "");
 /* 적은 글자 → 시간: 6.5 · 6일 · 6일 4시간 · 4시간. 비면 null, 못 읽으면 NaN */
@@ -950,6 +1034,8 @@ function leavePut(p, v){
   return '<span class="tag ok">연가·병가 숫자 넣음</span> 남은 연가 ' + leftText(s.left) + ' · 남은 병가 ' + leftText(s.sickLeft) +
     (v.check ? ' <span class="tag warn">포털 표와 같은지 확인해 주세요</span>' : "");
 }
+/* 남은 병가가 5일 이하면 알림(2026-12-27) */
+const sickWarn = s => s.sickLeft < 0 ? ' <b class="lowsick">한도를 넘김</b>' : s.sickLeft === 0 ? ' <b class="lowsick">다 씀</b>' : s.sickLeft <= SICK_LOW ? ' <b class="lowsick">5일 이하 남음</b>' : "";
 let lvOpen = false, lvArm = false, lvPid = "";
 function leaveHtml(p){
   if (lvPid !== p.id) { lvOpen = false; lvArm = false; lvPid = p.id; }
@@ -978,7 +1064,7 @@ function leaveHtml(p){
       '<span id="lvMsg" class="status"></span></div></div>';
   return '<div class="leave" id="leaveBox">' +
     box("y" + (s.left < 0 ? " over" : ""), "남은 연가", leftText(s.left), s.cy + "년차 " + hrsText(s.allow) + " 중 " + hrsText(s.used) + " 사용") +
-    box("s" + (s.sickLeft < 0 ? " over" : ""), "남은 병가", leftText(s.sickLeft), hrsText(s.sickMax) + " 중 " + hrsText(s.sick) + " 사용") +
+    box("s" + (s.sickLeft <= SICK_LOW ? " over" : ""), "남은 병가", leftText(s.sickLeft), hrsText(s.sickMax) + " 중 " + hrsText(s.sick) + " 사용" + sickWarn(s)) +
     box("p", "사용한 특휴", hrsText(s.sp), L ? (later.특휴 ? "기준일까지 " + hrsText(L.sp) + " + 달력 " + later.특휴.length + "일" : "기준일까지 " + hrsText(L.sp)) + (spTxt ? " (" + spTxt + ")" : "") : spTxt || "달력 기록") +
     '<div class="lv-src">' + src + '<button type="button" class="sm" id="lvEdit">' + (lvOpen ? "닫기" : "숫자 적기·고치기") + '</button></div>' + form + '</div>';
 }
@@ -1051,6 +1137,8 @@ function payIssues(p, ym){
   const adj = COLS.filter(([k]) => r && r.adj[k] != null && r.adj[k] !== "").map(([k, name]) => name + " " + r.adj[k]);
   if (adj.length) out.push("직접 고친 칸: " + adj.join(", "));
   if (r && r.days && chk && chk.bad) out.push("포털과 다름: " + portalDiffText(chk));
+  const over = sickOver(p.id, ym);
+  if (over.length) out.push("병가 한도를 넘긴 날 " + over.map(rxDay).join(", ") + "을 ‘30일초과 병가일수’에 넣음");
   return out;
 }
 
@@ -1065,7 +1153,8 @@ function obsBlanks(p, ym){
     if (!isoWork(iso) || notYet(p, iso) || servedOut(p, iso)) continue;
     const r = obsRow(p, iso);
     if (r.skip || r.code === "휴일" || r.code === "끝") continue;
-    const miss = Object.keys(OBS_CELL).filter(k => !String(r[k] == null ? "" : r[k]).trim());
+    /* 출근·퇴근 시간은 비워 두고 쓰는 것이 기본이라 빈칸으로 세지 않음(2026-12-27) */
+    const miss = Object.keys(OBS_CELL).filter(k => k !== "tin" && k !== "tout" && !String(r[k] == null ? "" : r[k]).trim());
     if (miss.length) out.push({iso, miss});
   }
   return out;
@@ -1083,6 +1172,12 @@ function checkRow(p, ym){
   cells.push(ym > todayIso().slice(0, 7) ? none("-") : bl.length ? todo("빈칸 " + bl.length + "일", "obs", bl.map(x => rxMD(x.iso) + " " + x.miss.map(k => OBS_CELL[k]).join("·")).join("\n"), bl[0].iso) : ok("다 씀"));
   const adj = COLS.filter(([k]) => r && r.adj[k] != null && r.adj[k] !== "");
   cells.push(adj.length ? todo("직접 고침 " + adj.length + "칸", "person", adj.map(([k, n]) => n + " " + r.adj[k]).join(", ")) : ok("자동 계산"));
+  if (!fareOf(p)) { cells[cells.length - 1].extra = "교통비 없음"; cells[cells.length - 1].extraT = "1일 교통비를 넣으면 이번 달 교통비가 계산됩니다"; }
+  /* 사유가 빈 휴가, 남은 병가(2026-12-27) */
+  const nowhy = has ? rowsOf(ym, p.id).filter(x => !String(x.reason || "").trim()) : [];
+  cells.splice(3, 0, !has ? none("-") : nowhy.length ? todo("빈칸 " + nowhy.length + "건", "person", nowhy.map(x => x.kind + " " + x.period).join("\n")) : ok("다 적음"));
+  const s = leaveStat(p);
+  cells.splice(5, 0, {t: leftText(s.sickLeft), low: s.sickLeft <= SICK_LOW});
   if (!isoOK(p.start)) cells[0].extra = "소집일자 없음";
   return cells;
 }
@@ -1095,9 +1190,9 @@ function checkPaint(){
   const rows = people.map(p => '<tr><td>' + esc(p.name || "이름 없음") + '</td>' + checkRow(p, ym).map(c => {
     if (c.go) left++;
     if (c.extra) left++;
-    return '<td>' + (c.go ? btn(c, p.id) : '<span class="' + (c.ok ? "ck-ok" : "muted") + '">' + (c.ok ? "✓ " : "") + esc(c.t) + '</span>') + (c.extra ? ' ' + btn({t: c.extra, go: "person", at: "info", title: "소집일자를 넣으면 소집 전 날을 빼고 셉니다"}, p.id) : "") + '</td>';
+    return '<td>' + (c.go ? btn(c, p.id) : '<span class="' + (c.low ? "tag warn" : c.ok ? "ck-ok" : "muted") + '">' + (c.ok ? "✓ " : "") + esc(c.t) + '</span>') + (c.extra ? ' ' + btn({t: c.extra, go: "person", at: "info", title: c.extraT || "소집일자를 넣으면 소집 전 날을 빼고 셉니다"}, p.id) : "") + '</td>';
   }).join("") + '</tr>').join("");
-  $("checkTable").innerHTML = '<thead><tr>' + ["성명","근태 입력","확인 필요","포털 비교","병가 서류","관찰일지","보수명세서 숫자"].map(t => '<th>' + t + '</th>').join("") + '</tr></thead><tbody>' + (rows || '<tr><td colspan="7" class="muted">이 달에 복무한 요원이 없습니다.</td></tr>') + '</tbody>';
+  $("checkTable").innerHTML = '<thead><tr>' + ["성명","근태 입력","확인 필요","포털 비교","휴가 사유","병가 서류","남은 병가","관찰일지","보수명세서 숫자"].map(t => '<th>' + t + '</th>').join("") + '</tr></thead><tbody>' + (rows || '<tr><td colspan="9" class="muted">이 달에 복무한 요원이 없습니다.</td></tr>') + '</tbody>';
   const e = db.edu.m[ym], miss = people.length ? [!eduIso(ym) && "교육한 날", !(e && e.photos.length) && "교육사진"].filter(Boolean) : [];
   left += miss.length ? 1 : 0;
   $("checkEdu").innerHTML = !people.length ? "" : '<strong>교육일지</strong>' + (miss.length ? '<button type="button" class="sm warn" data-ck="edu">' + miss.join("·") + ' 없음</button>' : '<span class="ck-ok">✓ 날짜와 사진 있음</span>');
@@ -1429,16 +1524,25 @@ function rxRuns(pid, ym){
   const days = daysOf(ym, pid), runs = []; let cur = null;
   for (let d = 1; d <= dim(ym); d++) {
     const c = days[d], iso = ym + "-" + pad(d);
-    if (RX_SICK[c]) { if (cur && cur.code === c) { cur.days.push(iso); cur.e = iso; } else { cur = {code: c, s: iso, e: iso, days: [iso]}; runs.push(cur); } }
+    if (RX_SICK[c]) { if (cur && cur.code === c) { cur.days.push(iso); cur.e = iso; } else { cur = {pid, code: c, s: iso, e: iso, days: [iso]}; runs.push(cur); } }
     else if (c !== "휴일") cur = null;
   }
   return runs;
 }
 const rxMonths = () => Object.keys(db.months).filter(k => /^\d{4}-\d{2}$/.test(k)).sort();
 function rxAllSick(pid){ const out = []; rxMonths().forEach(ym => rxRuns(pid, ym).forEach(run => out.push(...run.days))); return out; }
+/* 종이 서류를 보고 '확인함'으로 표시한 날(2026-12-27): 서류 날짜를 하나씩 넣지 않아도 됨. db.rxOk[요원][날짜] = 1 */
+const rxSeen = (pid, iso) => !!(db.rxOk[pid] && db.rxOk[pid][iso]);
+function rxMark(pid, isos, on){
+  const m = db.rxOk[pid] = db.rxOk[pid] || {};
+  isos.forEach(iso => { if (on) m[iso] = 1; else delete m[iso]; });
+  if (!Object.keys(m).length) delete db.rxOk[pid];
+}
+let rxAllArm = "";
 function rxRunState(run, docs){
   const hit = run.days.map(iso => docs.filter(doc => rxCovers(doc, iso)));
-  return {n: hit.filter(h => h.length).length, total: run.days.length, docs: [...new Set([].concat(...hit))], missing: run.days.filter((_, i) => !hit[i].length)};
+  const paper = run.days.filter((iso, i) => !hit[i].length && rxSeen(run.pid, iso));
+  return {n: hit.filter(h => h.length).length + paper.length, total: run.days.length, docs: [...new Set([].concat(...hit))], paper, missing: run.days.filter((iso, i) => !hit[i].length && !paper.includes(iso))};
 }
 /* 서류 하나: 병가 날을 덮으면 맞음, 아니면 가장 가까운 병가와 며칠 차이인지 */
 function rxDocState(doc, sick){
@@ -1476,8 +1580,9 @@ function rxCard(p, ym){
     const st = rxRunState(run, docs);
     return '<tr><td>' + rxSpan(run) + (run.code !== "병가" ? ' <span class="tag">' + RX_SICK[run.code] + '</span>' : '') + '<br><span class="muted">' + run.days.length + '일</span></td>' +
       '<td>' + (st.docs.length ? st.docs.map(doc => esc(doc.type) + ' ' + rxDocDate(doc)).join("<br>") : '<span class="muted">-</span>') + '</td>' +
-      '<td>' + (st.n === st.total ? '<span class="rx-ok">✓ 맞음</span>' : '<span class="rx-no">' + (st.n ? '일부 없음' : '✗ 서류 없음') + '</span>' + (st.n ? '<br><span class="muted">' + st.missing.map(rxDay).join(", ") + ' 서류 없음</span>' : '')) + '</td>' +
-      '<td>' + (st.missing.length ? '<button type="button" class="sm" data-rxadd="' + esc(p.id) + '" data-rxfrom="' + st.missing[0] + '">서류 넣기</button>' : '') + '</td></tr>';
+      '<td>' + (st.n === st.total ? '<span class="rx-ok">✓ ' + (st.paper.length === st.total ? '종이 확인함' : '맞음') + '</span>' : '<span class="rx-no">' + (st.n ? '일부 없음' : '✗ 서류 없음') + '</span>' + (st.n ? '<br><span class="muted">' + st.missing.map(rxDay).join(", ") + ' 서류 없음</span>' : '')) + '</td>' +
+      '<td><span class="row">' + (st.missing.length ? '<button type="button" class="sm" data-rxadd="' + esc(p.id) + '" data-rxfrom="' + st.missing[0] + '">서류 넣기</button><button type="button" class="sm" data-rxseen="' + esc(p.id) + '" data-rxdays="' + st.missing.join(",") + '">종이 확인함</button>' : '') +
+        (st.paper.length ? '<button type="button" class="sm" data-rxunseen="' + esc(p.id) + '" data-rxdays="' + st.paper.join(",") + '">확인 취소</button>' : '') + '</span></td></tr>';
   }).join("") + '</tbody></table></div>';
   if (mdocs.length) h += '<div class="rx-docs">' + mdocs.map(doc => {
     const ds = rxDocState(doc, sick);
@@ -1497,8 +1602,15 @@ function rxPaint(){
   /* 전체 기간에서 서류 없는 병가(누르면 그 달로) */
   const miss = []; let anySick = false;
   (who ? [person(who)] : db.people).forEach(p => { const docs = rxDocs(p.id); rxMonths().forEach(k => rxRuns(p.id, k).forEach(run => { anySick = true; if (rxRunState(run, docs).missing.length) miss.push({p, k, run}); })); });
-  $("rxMissing").innerHTML = miss.length ? '<span class="tag warn">서류 없는 병가 ' + miss.length + '건</span>' + miss.map(x => '<button type="button" class="sm" data-rxgo="' + x.k + '" data-rxp="' + esc(x.p.id) + '">' + esc(x.p.name || "이름 없음") + ' ' + rxSpan(x.run) + '</button>').join("")
-    : anySick ? '<span class="tag ok">모든 병가에 날짜가 맞는 서류가 있습니다</span>' : '<span class="muted">요원 달력에 병가가 없습니다.</span>';
+  /* 요원과 연도별로 묶음(2026-12-27): 73건이 연도 없이 한꺼번에 나와 찾기 어려웠음. 보고 있는 해만 펼침 */
+  const groups = {};
+  miss.forEach(x => { const g = x.p.id + "|" + x.k.slice(0, 4); (groups[g] = groups[g] || {p: x.p, y: x.k.slice(0, 4), list: []}).list.push(x); });
+  const openNow = {}; $("rxMissing").querySelectorAll("details[data-rxg]").forEach(d => { openNow[d.dataset.rxg] = d.open; });
+  $("rxMissing").innerHTML = miss.length ? '<div class="row"><span class="tag warn">서류 없는 병가 ' + miss.length + '건</span><span class="muted">날짜를 누르면 그 달로 갑니다. 종이 서류를 보셨으면 ‘모두 종이 확인함’으로 한 번에 표시하세요.</span></div>' +
+      Object.keys(groups).map(k => { const g = groups[k], open = openNow[k] != null ? openNow[k] : g.y === ym.slice(0, 4); return '<details class="rx-g" data-rxg="' + esc(k) + '"' + (open ? " open" : "") + '><summary>' + esc(g.p.name || "이름 없음") + ' · ' + g.y + '년 <span class="muted">' + g.list.length + '건</span></summary><div class="row">' +
+        g.list.map(x => '<button type="button" class="sm" data-rxgo="' + x.k + '" data-rxp="' + esc(x.p.id) + '">' + rxSpan(x.run) + '</button>').join("") +
+        '<button type="button" class="sm' + (rxAllArm === k ? " danger" : "") + '" data-rxall="' + esc(k) + '">' + (rxAllArm === k ? "한 번 더 누르면 오늘까지의 병가 모두 확인함" : "모두 종이 확인함") + '</button></div></details>'; }).join("")
+    : anySick ? '<span class="tag ok">모든 병가의 서류를 확인했습니다</span>' : '<span class="muted">요원 달력에 병가가 없습니다.</span>';
   $("rxBody").innerHTML = people.length ? people.map(p => rxCard(p, ym)).join("") : '<span class="muted">이 달에 복무한 요원이 없습니다.</span>';
 }
 /* 입력 칸의 값을 rxEdit에 옮김(다시 그려도 쓰던 값이 남게) */
@@ -1515,6 +1627,24 @@ function rxOpen(pid, from, doc){
 $("rxPanel").addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) { if (e.target.closest("#rxZone")) $("rxZone").focus(); return; }
   const st = $("rxStatus");
+  if (rxAllArm && t.dataset.rxall !== rxAllArm) { const b = $("rxMissing").querySelector(".danger[data-rxall]"); rxAllArm = ""; if (b) { b.textContent = "모두 종이 확인함"; b.classList.remove("danger"); } }
+  if (t.dataset.rxseen || t.dataset.rxunseen) {
+    const on = !!t.dataset.rxseen, pid = t.dataset.rxseen || t.dataset.rxunseen, list = t.dataset.rxdays.split(",");
+    rxSync(); rxMark(pid, list, on); save(); rxPaint(); st.className = "status";
+    st.textContent = (person(pid) || {}).name + " 님 " + list.map(rxDay).join(", ") + (on ? " 병가를 종이 서류 확인함으로 표시했습니다." : " 병가의 확인 표시를 지웠습니다.");
+    return;
+  }
+  if (t.dataset.rxall) {
+    /* 여러 건을 한 번에 표시하므로 두 번 눌러야 함 */
+    const k = t.dataset.rxall; rxSync();
+    if (rxAllArm !== k) { rxAllArm = k; rxPaint(); return; }
+    rxAllArm = "";
+    const i = k.lastIndexOf("|"), pid = k.slice(0, i), y = k.slice(i + 1), docs = rxDocs(pid), list = [];
+    rxMonths().filter(m => m.slice(0, 4) === y).forEach(m => rxRuns(pid, m).forEach(run => list.push(...rxRunState(run, docs).missing.filter(iso => iso <= todayIso()))));   /* 아직 오지 않은 병가는 빼고 */
+    rxMark(pid, list, true); save(); rxPaint(); st.className = "status";
+    st.textContent = (person(pid) || {}).name + " 님 " + y + "년 병가 " + list.length + "일을 종이 서류 확인함으로 표시했습니다. 잘못 눌렀으면 그 달의 ‘확인 취소’를 누르세요.";
+    return;
+  }
   if (t.dataset.rxadd) rxOpen(t.dataset.rxadd, t.dataset.rxfrom);
   else if (t.dataset.rxedit) { const doc = db.docs.find(x => x.id === t.dataset.rxedit); if (doc) rxOpen(doc.pid, "", doc); }
   else if (t.dataset.rxdel) {
@@ -1696,7 +1826,7 @@ $("person").addEventListener("click", async e => {
   else if (id === "delYes") {
     db.people = db.people.filter(x => x.id !== p.id);
     Object.values(db.months).forEach(mo => { delete mo[p.id]; });
-    db.docs = db.docs.filter(x => x.pid !== p.id);
+    db.docs = db.docs.filter(x => x.pid !== p.id); delete db.rxOk[p.id];
     cur.pid = ""; paint();
   }
   else if (id === "delNo") paintPerson();
@@ -3369,7 +3499,7 @@ $("bkSave").addEventListener("click", async () => {
   abPersist();
   let out = db, n = 0;
   try { const ph = await eduBackupPhotos(); n = Object.keys(ph).length; if (n) out = Object.assign({}, db, {eduPhotos: ph}); } catch (e) {}
-  await saveFile("복무상황부_백업_" + new Date().toISOString().slice(0,10) + ".json", JSON.stringify(out, null, 1), "application/json", st);
+  await saveFile("복무상황부_백업_" + todayIso() + ".json", JSON.stringify(out, null, 1), "application/json", st);
   if (!/err/.test(st.className)) {
     if (n) st.textContent += " (교육사진 " + n + "장 포함)";
     /* 자동 백업이 꺼져 있을 때 '마지막으로 백업 파일을 저장한 때'로 보여 줌 */
@@ -3651,6 +3781,14 @@ function clReadLocal(){
   if (o.ph && typeof o.ph === "object") for (const k of Object.keys(o.ph)) if (+o.ph[k] > 0) ph[k] = +o.ph[k];
   Object.assign(cl, {uid: s(o.uid), email: s(o.email), rt: s(o.rt), kid: s(o.kid), salt: s(o.salt), iter: +o.iter || 0, wrap: s(o.wrap), rev: +o.rev || 0, ut: s(o.ut), sig: s(o.sig), at: s(o.at), n: Math.max(1, +o.n || 1), ph});
 }
+/* 같은 브라우저의 다른 창이 웹에 저장했으면 그 웹 판을 이어받음(이 창이 '다른 컴퓨터에서 저장했다'고 잘못 묻지 않게) */
+function clPeer(){
+  if (!clReady() || cl.hold) return;
+  let o = null; try { o = JSON.parse(localStorage.getItem(CL_KEY) || "null"); } catch (e) {}
+  if (!o || o.uid !== cl.uid || o.kid !== cl.kid || !(+o.rev > cl.rev) || typeof o.ut !== "string" || typeof o.sig !== "string") return;
+  Object.assign(cl, {rev: +o.rev, ut: o.ut, sig: o.sig, at: o.at || cl.at, n: Math.max(1, +o.n || 1), ph: o.ph && typeof o.ph === "object" ? o.ph : cl.ph});
+  if (!cl.busy) clPaint();
+}
 async function clKeyKeep(){ try { await abKv("cloudKey", cl.key && cl.uid ? {uid: cl.uid, key: cl.key} : null); } catch (e) {} }
 async function clKeyLoad(){ try { const r = await abKv("cloudKey"); if (r && r.uid === cl.uid && r.key) cl.key = r.key; } catch (e) {} }
 
@@ -3884,6 +4022,7 @@ async function clConflict(){
 }
 /* 웹 기록과 이 브라우저 기록 맞추기 */
 async function clReconcile(m){
+  clPeer();
   if (m.ut && m.ut === cl.ut) { if (abSig(db) !== cl.sig) cl.again = true; return "same"; }
   let d;
   try { d = await clFetchData(m); }
@@ -4269,7 +4408,7 @@ $("clBar").addEventListener("click", async e => {
   if (a === "old") return clDlgOpen("old");
   if (a === "emptyOff") { clEmptyOff = true; return clPaint(); }
   if (a === "brokenOff") { clBrokenOff = true; return clPaint(); }
-  if (a === "broken") return saveFile("복무상황부_읽지못한기록_" + new Date().toISOString().slice(0, 10) + ".json", loadRaw, "application/json", $("bkStatus"));
+  if (a === "broken") return saveFile("복무상황부_읽지못한기록_" + todayIso() + ".json", loadRaw, "application/json", $("bkStatus"));
   try {
     if (a === "pull") await clJob(() => cl.hold === "conflict" && cl.web ? clApply(cl.web.m, cl.web.d) : clLoadWeb());
     else if (a === "push") await clJob(async () => {
@@ -4332,6 +4471,15 @@ function mapKind(t){
   t = String(t || "").replace(/\s/g, "");
   if (/해제/.test(t)) return "해제";
   if (/공가/.test(t) && /시간/.test(t)) return "공시";
+  /* 포털 '복무상황' 창(2026-12-27): 주말·공휴일 이름 줄은 휴일. 병가조퇴·병가지각은 반일병가(4시간이 아니라고 읽히면 확인 필요),
+     허가·무단 조퇴/지각/외출은 시간이 붙어 있어도 그대로. 공무상병가조퇴와 초과조퇴는 맞는 상태가 없어 확인 필요 */
+  if (/주말|공휴|명절|신정|설날|설연휴|삼일절|3[.·]?1절|노동절|근로자의날|어린이날|부처님|석가|현충일|제헌절|광복절|추석|개천절|한글날|성탄|기독탄신|선거일/.test(t) && !/출근|연가|병가|휴가|교육/.test(t)) return "휴일";
+  if (/조퇴|지각|외출/.test(t)) {
+    if (/공무|초과/.test(t)) return "확인";
+    if (/병/.test(t)) { const h = t.match(/(\d+)시간(?:(\d+)분)?/); return h && (+h[1] !== 4 || +h[2] > 0) ? "확인" : "반병"; }
+    return /조퇴/.test(t) ? "조퇴" : /지각/.test(t) ? "지각" : "외출";
+  }
+  if (/연가초과/.test(t)) return "확인";
   if (/반가|반일|오전|오후|시간/.test(t)) return /병/.test(t) ? "반병" : /반(일)?연?가|연가/.test(t) ? "반연" : "확인";
   if (/공가/.test(t)) return "공가";
   if (/공무외/.test(t)) return "병가";   /* 복무기록표의 "공무외병가"는 보통 병가 */
@@ -4381,7 +4529,7 @@ function findOrAdd(name, fuzzy){
 /* 날짜 목록을 요원 달력에 넣음. 글자 인식으로 읽은 목록에서 빠진 평일은 휴일이 아니라 '확인 필요'로 둠 */
 function fillDays(pid, r, ym){
   const R = rec(ym, pid, true), days = {}, got = capDays(r, ym);
-  for (let d = 1; d <= dim(ym); d++) days[d] = got[d] || (r.ocr && !isHoli(ym, d) ? "확인" : "휴일");
+  for (let d = 1; d <= dim(ym); d++) days[d] = got[d] && !(got[d] === "확인" && isHoli(ym, d)) ? got[d] : (r.ocr && !isHoli(ym, d) ? "확인" : "휴일");
   R.days = keepEnd(R.days, days); R.src = "사진";
 }
 /* 캡처에서 읽은 그 달의 날짜 → 상태 */
@@ -4414,7 +4562,7 @@ function cmpDiffs(c){
       nw = "휴일"; note = "포털 목록에 없는 휴일";
     }
     if (sameCode(old, nw)) continue;
-    if (old === "반병") note = "반일병가는 포털에 안 나옴";
+    if (old === "반병") note = "반일병가는 포털에 병가조퇴·병가지각으로 따로 나옴";
     diffs.push({d, old, nw, note, pick: c.pick[d] != null ? c.pick[d] : !note && CMP_SOFT.has(old)});
   }
   return {diffs, unread};
@@ -4511,7 +4659,7 @@ function fixOcrKind(t){
     .replace(/[교고괴]\s*[육욱]/g, "교육")
     .replace(/특\s*[별벌볼]/g, "특별");
 }
-const OCR_KIND_WORD = /출근|정상|야간|편성|근무|연가|병가|공무|특별|특휴|휴가|교육|지각|조퇴|외출|결근|무단|이탈|휴일/;
+const OCR_KIND_WORD = /주말|출근|정상|야간|편성|근무|연가|병가|공무|특별|특휴|휴가|교육|지각|조퇴|외출|결근|무단|이탈|휴일/;
 /* 날짜 칸을 너그럽게 읽음: 2026~11-25 → 2026-11-25, O·ㅇ→0, l·ㅣ→1. 알아볼 수 없는 글자(?)가 있으면 날짜 없음(null) */
 function ocrDate(line){
   /* 날짜 칸은 '연도-달-날'처럼 구분 기호가 꼭 있음(합계표의 생년월일 050415 같은 숫자를 날짜로 보지 않게) */
@@ -4571,6 +4719,13 @@ function parseOCR(text){
       if (x.date.slice(0, 7) !== top || +x.date.slice(8) < 1 || +x.date.slice(8) > dim(top)) x.date = null;
     });
     /* 목록은 날짜 순서대로이므로, 앞 날짜보다 작거나 같은 날짜는 잘못 읽은 것으로 봄 */
+    /* 반일연가 등은 같은 날이 두 줄(반일연가 + 정상출근)로 나옴(2026-12-27): 한 줄로 합치고 출근이 아닌 쪽을 씀 */
+    const part = new Set(["반연","반병","공시","조퇴","지각","외출"]);
+    for (let i = rows.length - 1; i > 0; i--) {
+      if (!rows[i].date || rows[i].date !== rows[i - 1].date) continue;
+      const a = mapKind(rows[i - 1].kind), b = mapKind(rows[i].kind);
+      if (a === "출근" && part.has(b)) rows.splice(i - 1, 1); else if (b === "출근" && part.has(a)) rows.splice(i, 1);
+    }
     let last = 0;
     rows.forEach(x => { if (!x.date) return; const d = +x.date.slice(8); if (d <= last) x.date = null; else last = d; });
     /* 날짜를 못 읽은 줄: 앞뒤로 읽은 날짜 사이의 평일 수와 줄 수가 같으면 순서대로 채움 */
