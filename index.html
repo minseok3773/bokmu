@@ -2507,21 +2507,23 @@ function hwpxTpl(){ if (!HWPX_TPL) HWPX_TPL = JSON.parse($("hwpxTpl").textConten
 const xesc = s => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fill = (t, map) => Object.keys(map).reduce((a, k) => a.split("{{" + k + "}}").join(map[k]), t);
 function hwpxHeights(n, T){
-  const b = T.bodyH;
-  if (n === b.length) return b.slice();
-  if (n < b.length) return Array.from({length: n}, (_, i) => i === n - 1 ? b[b.length - 1] : b[0]);
-  const total = b.reduce((a, c) => a + c, 0);
-  return Array(n).fill(Math.max(2200, Math.floor(total / n)));
+  /* 모든 요원 줄을 같은 높이로(2026-12-27 사용자 요청 "이걸 다 똑같은 크기로 나오게"). 원본은 마지막 줄만 컸음.
+     5100은 글 세 줄(두 층 + 줄바꿈)이 들어가 줄이 저절로 늘어나지 않는 높이. 합계는 원본 몸통을 넘지 않아 한 쪽에 들어감 */
+  const total = T.bodyH.reduce((a, c) => a + c, 0);
+  return Array(n).fill(Math.min(5100, Math.max(2200, Math.floor(total / Math.max(1, n)))));
 }
 function hwpxPage(iso, i, T, idBase){
   const [, m, d] = iso.split("-").map(Number), h = obsHead(iso);
   const rows = obsPeople(iso).map(p => [p, obsRow(p, iso)]).filter(([, r]) => !r.skip);
   const hs = hwpxHeights(rows.length, T);
   const cellP = (j, lines) => (lines.length ? lines : [""]).map(line => fill(T.cells[j].p, {RUN: line ? "<hp:t>" + xesc(line) + "</hp:t>" : ""})).join("");
+  /* 세 층을 맡은 근무내용은 특이사항 칸 글자(9pt)로: 긴 문구가 줄바꿈돼 그 줄만 높아지지 않게 */
+  const noteCh = (T.cells[6].p.match(/charPrIDRef="\d+"/) || [""])[0];
+  const small = (j, xml, v) => j === 5 && v.length > 2 && noteCh ? xml.replace(/charPrIDRef="\d+"/g, noteCh) : xml;
   const body = rows.map(([p, r], k) => {
     const note = String(r.note || "").split(/\r?\n/).map(l => l.replace(/^\s*[-–·•]\s*/, "").trim()).filter(Boolean);
     const vals = [[String(k + 1)], [p.name], obsLines(r, "dept"), [r.tin], [r.tout], obsLines(r, "work"), note, [""]];
-    return "<hp:tr>" + T.cells.map((c, j) => fill(c.tc, {R: String(3 + k), H: String(hs[k]), PS: (j === 6 && !note.length) ? fill(T.cells[7].p, {RUN: ""}) : cellP(j, vals[j].filter(v => v !== "" && v != null))})).join("") + "</hp:tr>";
+    return "<hp:tr>" + T.cells.map((c, j) => fill(c.tc, {R: String(3 + k), H: String(hs[k]), PS: (j === 6 && !note.length) ? fill(T.cells[7].p, {RUN: ""}) : small(j, cellP(j, vals[j].filter(v => v !== "" && v != null)), vals[j])})).join("") + "</hp:tr>";
   }).join("");
   const tbl = fill(T.tblOpen, {TID1: String(idBase + 2 * i + 1), Z1: String(2 * i + 1), ROWCNT: String(3 + rows.length), TBLH: String(T.headH + hs.reduce((a, c) => a + c, 0))}) +
     fill(T.headRows, {ORG: xesc(h.org), DATE: m + "/" + d, WRITER: xesc(h.writer), WLABEL: "작성자"}) + body + T.tblClose;
